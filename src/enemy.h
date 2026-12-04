@@ -12,6 +12,7 @@ enum class EnemyType {
     Page,          // small fragment of an Essay
     GroupProject,  // elite: summons Worksheets, drops a chest
     FinalExam,     // boss
+    JungleOps,     // secret-stage boss: The Final Exam: Jungle Ops
     Count
 };
 
@@ -51,6 +52,17 @@ struct Enemy {
     bool alive = true;
     bool detentionSpawn = false;  // extra spawn caused by Detention
 
+    // Status effects from items.
+    float markTimer = 0.0f;   // Highlighter: > 0 while marked
+    float markBonus = 0.0f;   // extra damage taken while marked (0.25 = +25%)
+    float slowTimer = 0.0f;   // Glue Stick: > 0 while stuck
+    float slowAmount = 0.0f;  // fraction of speed lost while stuck
+
+    // Secret stage: homework in bandanas that throws paper back.
+    bool bandana = false;
+    bool shooter = false;      // throws paper balls at the player
+    float shootTimer = 0.0f;
+
     // Behaviour timers (meaning depends on type).
     float attackTimer = 0.0f;  // boss: next pattern; textbook: shove cooldown
     float summonTimer = 0.0f;  // elites/boss: next summon
@@ -58,11 +70,14 @@ struct Enemy {
     float burstEmit = 0.0f;    // boss: time until next spiral shot
     float spiralAngle = 0.0f;
     int patternIndex = 0;
+    int volleys = 0;           // Jungle Ops: aimed fans still to fire
+    float volleyTimer = 0.0f;
 
     float Radius() const { return size * 0.5f; }
     bool IsBurning() const { return burnTimer > 0.0f; }
     bool IsElite() const { return type == EnemyType::GroupProject; }
-    bool IsBoss() const { return type == EnemyType::FinalExam; }
+    bool IsBoss() const { return type == EnemyType::FinalExam || type == EnemyType::JungleOps; }
+    bool IsMarked() const { return markTimer > 0.0f; }
     // Sets the enemy on fire; keeps the stronger burn if already burning.
     void Ignite(float dps, float duration) {
         if (dps > burnDps || burnTimer <= 0.0f) burnDps = dps;
@@ -71,6 +86,10 @@ struct Enemy {
 };
 
 Enemy MakeEnemy(EnemyType type, Vector2 pos, float hpMultiplier, int id);
+// Puts a bandana on an enemy for the secret stage (some of them start throwing paper).
+void GiveBandana(Enemy& enemy);
+// Sticks an enemy in glue for `duration` seconds, losing `amount` of its speed (bosses resist).
+void SlowEnemy(Enemy& enemy, float amount, float duration);
 
 // Moves enemies toward the player, runs per-type behaviour (summons, boss
 // patterns, shoves), keeps them from stacking and applies contact damage.

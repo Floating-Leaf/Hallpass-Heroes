@@ -1,5 +1,6 @@
 #include "weapon.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "combo_weapon.h"
@@ -431,6 +432,104 @@ void ScissorsWeapon::OnLevelUp(int newLevel) {
 }
 
 // ---------------------------------------------------------------------------
+// Glue Stick
+// ---------------------------------------------------------------------------
+
+void GlueStickWeapon::Update(Game& game, float dt) {
+    for (Puddle& p : puddles_) p.life -= dt;
+    puddles_.erase(std::remove_if(puddles_.begin(), puddles_.end(), [](const Puddle& p) { return p.life <= 0.0f; }),
+                   puddles_.end());
+
+    timer_ -= dt * game.AttackSpeedMultiplier();
+    if (timer_ <= 0.0f) {
+        timer_ = cooldown_;
+        // Glue goes where the homework is: the closest enemies, else at your feet.
+        std::vector<Enemy*> targets = game.FindNearestEnemies(game.player.pos, 320.0f, count_);
+        for (int i = 0; i < count_; ++i) {
+            Vector2 at = game.player.pos;
+            if (i < static_cast<int>(targets.size())) at = targets[i]->pos;
+            else at = Vector2Add(at, {util::RandFloat(-60.0f, 60.0f), util::RandFloat(-60.0f, 60.0f)});
+            puddles_.push_back({at, life_, life_, radius_});
+        }
+    }
+
+    tick_ -= dt;
+    const bool damageTick = tick_ <= 0.0f;
+    if (damageTick) tick_ += kTickInterval;
+    const float damage = damage_ * game.DamageMultiplier();
+    for (Enemy& e : game.enemies) {
+        if (!e.alive) continue;
+        for (const Puddle& p : puddles_) {
+            if (Vector2Distance(e.pos, p.pos) > p.radius + e.Radius() * 0.5f) continue;
+            SlowEnemy(e, slow_, 0.3f);
+            if (damageTick) game.DamageEnemy(e, damage, {0.0f, 0.0f}, 0.0f);
+            break;  // overlapping puddles don't stack
+        }
+    }
+}
+
+void GlueStickWeapon::DrawUnder(const Game& /*game*/) const {
+    for (const Puddle& p : puddles_) render::DrawGluePuddle(p.pos, p.radius, p.life / p.maxLife);
+}
+
+void GlueStickWeapon::OnLevelUp(int newLevel) {
+    damage_ += 1.5f;
+    switch (newLevel) {
+        case 2: radius_ *= 1.25f; break;
+        case 3: count_ += 1; break;
+        case 4: slow_ = 0.55f; life_ *= 1.4f; break;
+        case 5: count_ += 1; break;
+        default: break;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Highlighter
+// ---------------------------------------------------------------------------
+
+void HighlighterWeapon::Update(Game& game, float dt) {
+    for (Stroke& s : strokes_) s.life -= dt;
+    strokes_.erase(std::remove_if(strokes_.begin(), strokes_.end(), [](const Stroke& s) { return s.life <= 0.0f; }),
+                   strokes_.end());
+
+    timer_ -= dt * game.AttackSpeedMultiplier();
+    if (timer_ > 0.0f) return;
+
+    // Prefer enemies that are not marked yet, closest first.
+    std::vector<Enemy*> nearby = game.FindNearestEnemies(game.player.pos, range_, count_ * 3);
+    if (nearby.empty()) {
+        timer_ = 0.0f;
+        return;
+    }
+    timer_ = cooldown_;
+    std::stable_partition(nearby.begin(), nearby.end(), [](const Enemy* e) { return !e->IsMarked(); });
+    const float damage = damage_ * game.DamageMultiplier();
+    const int n = std::min(count_, static_cast<int>(nearby.size()));
+    for (int i = 0; i < n; ++i) {
+        Enemy& e = *nearby[i];
+        e.markTimer = markDuration_;
+        e.markBonus = markBonus_;
+        strokes_.push_back({e.pos, kStrokeTime});
+        game.DamageEnemy(e, damage, {0.0f, 0.0f}, 0.0f);
+    }
+}
+
+void HighlighterWeapon::Draw(const Game& game) const {
+    for (const Stroke& s : strokes_) render::DrawHighlightStroke(game.player.pos, s.to, s.life / kStrokeTime);
+}
+
+void HighlighterWeapon::OnLevelUp(int newLevel) {
+    damage_ += 3.0f;
+    switch (newLevel) {
+        case 2: count_ += 1; break;
+        case 3: markBonus_ += 0.10f; break;
+        case 4: cooldown_ *= 0.75f; range_ *= 1.2f; break;
+        case 5: count_ += 2; break;
+        default: break;
+    }
+}
+
+// ---------------------------------------------------------------------------
 
 std::unique_ptr<Weapon> CreateWeapon(WeaponId id) {
     switch (id) {
@@ -441,6 +540,8 @@ std::unique_ptr<Weapon> CreateWeapon(WeaponId id) {
         case WeaponId::Pencil: return std::make_unique<PencilWeapon>();
         case WeaponId::Ruler: return std::make_unique<RulerWeapon>();
         case WeaponId::Scissors: return std::make_unique<ScissorsWeapon>();
+        case WeaponId::GlueStick: return std::make_unique<GlueStickWeapon>();
+        case WeaponId::Highlighter: return std::make_unique<HighlighterWeapon>();
         case WeaponId::Hellhound: return std::make_unique<HellhoundWeapon>();
         case WeaponId::FighterJet: return std::make_unique<FighterJetWeapon>();
         case WeaponId::MechPencil: return std::make_unique<MechPencilWeapon>();

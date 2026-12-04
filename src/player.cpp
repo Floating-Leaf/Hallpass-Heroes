@@ -6,10 +6,15 @@
 void Player::Reset() { *this = Player{}; xpToNext = XpForLevel(level); }
 
 int XpForLevel(int level) {
-    // Quick early levels, then a quadratic ramp, steeper again past level 25.
-    // Tuned so a typical build (5-6 slots plus a couple of combos, ~level 35-40)
-    // finishes maxing out around the 10:00 boss fight rather than before it.
-    // Cumulative: Lv10 ~255 XP, Lv20 ~1.2k, Lv30 ~3.2k, Lv40 ~7k.
+    // Quick early levels, then a quadratic ramp up to level 30, then almost
+    // flat (+2 per level).
+    // A typical build (5-6 slots plus a couple of combos) needs ~35-40 levels
+    // and gets there around the 10:00 boss fight. Forming all three ultimates
+    // needs ~62 picks (11 items to Lv 5 plus 8 merges), i.e. level ~60 by 10:00
+    // even with a few chests: only a strong, focused run (usually one that
+    // takes Detention early for the extra spawns) collects that much XP.
+    // Cumulative: Lv10 ~315 XP, Lv20 ~1.4k, Lv30 ~3.5k, Lv40 ~6.5k, Lv60 ~13k.
+    if (level > 30) return XpForLevel(30) + (level - 30) * 2;
     const int n = level - 1;
     int xp = 6 + n * 5 + (n * n * 12) / 100;
     if (level > 25) xp += (level - 25) * 8;

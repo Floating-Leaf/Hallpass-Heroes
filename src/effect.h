@@ -28,9 +28,10 @@ struct DamageNumber {
     Vector2 pos{0.0f, 0.0f};
     float amount = 0.0f;
     float time = 0.0f;
+    bool crit = false;  // Calculator crit: drawn bigger and orange
     static constexpr float kDuration = 0.7f;
 };
 
 // Adds a number (oldest dropped past the cap).
-void AddDamageNumber(std::vector<DamageNumber>& numbers, Vector2 pos, float amount);
+void AddDamageNumber(std::vector<DamageNumber>& numbers, Vector2 pos, float amount, bool crit = false);
 void UpdateDamageNumbers(std::vector<DamageNumber>& numbers, float dt);

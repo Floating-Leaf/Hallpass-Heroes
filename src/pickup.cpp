@@ -44,13 +44,14 @@ void DropXpStar(std::vector<XpStar>& stars, Vector2 pos, int value) {
 
 int UpdateXpStars(Game& game, float dt) {
     const Player& player = game.player;
+    const bool magnet = game.magnetTimer > 0.0f;
     int collected = 0;
     for (XpStar& s : game.xpStars) {
         if (!s.alive) continue;
         Vector2 to = Vector2Subtract(player.pos, s.pos);
         float dist = Vector2Length(to);
 
-        if (!s.magnetized && dist <= player.pickupRadius) {
+        if (!s.magnetized && (magnet || dist <= player.pickupRadius)) {
             s.magnetized = true;
             s.speed = 150.0f;
         }
@@ -87,10 +88,10 @@ int UpdateChests(Game& game) {
     return opened;
 }
 
-int UpdateRerollPickups(Game& game, float dt) {
+int UpdateSpecialPickups(Game& game, float dt) {
     const Player& player = game.player;
     int collected = 0;
-    for (RerollPickup& r : game.rerollPickups) {
+    for (SpecialPickup& r : game.specialPickups) {
         Vector2 to = Vector2Subtract(player.pos, r.pos);
         float dist = Vector2Length(to);
         if (!r.magnetized && dist <= player.pickupRadius) {
@@ -106,10 +107,11 @@ int UpdateRerollPickups(Game& game, float dt) {
         if (dist <= player.radius + 6.0f) {
             r.alive = false;
             ++collected;
+            game.CollectSpecial(r.kind);
         }
     }
-    game.rerollPickups.erase(std::remove_if(game.rerollPickups.begin(), game.rerollPickups.end(),
-                                            [](const RerollPickup& r) { return !r.alive; }),
-                             game.rerollPickups.end());
+    game.specialPickups.erase(std::remove_if(game.specialPickups.begin(), game.specialPickups.end(),
+                                             [](const SpecialPickup& r) { return !r.alive; }),
+                              game.specialPickups.end());
     return collected;
 }

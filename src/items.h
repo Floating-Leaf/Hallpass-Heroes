@@ -14,6 +14,8 @@ enum class WeaponId {
     Pencil,
     Ruler,
     Scissors,
+    GlueStick,    // no combo
+    Highlighter,  // no combo
     // Combos (formed from a maxed base weapon + another item).
     Hellhound,
     FighterJet,
@@ -32,6 +34,7 @@ enum class PassiveId {
     Sharpener,
     HallPass,
     Detention,
+    Calculator,  // no combo
     Count
 };
 

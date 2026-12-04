@@ -20,6 +20,7 @@ const EnemyDef kEnemyDefs[] = {
     {"Page",           "pg",         6.0f,     115.0f, 18.0f,  5.0f,  0.0f,  1,  true,  {250, 250, 250, 255}},
     {"Group Project",  "GROUP",      450.0f,   55.0f,  72.0f,  20.0f, 0.9f,  15, true,  {240, 150, 60, 255}},
     {"The Final Exam", "FINAL EXAM", 15000.0f, 48.0f,  140.0f, 30.0f, 1.0f,  0,  false, {250, 245, 240, 255}},
+    {"The Final Exam: Jungle Ops", "FINAL EXAM", 300000.0f, 60.0f, 160.0f, 40.0f, 1.0f, 0, false, {232, 236, 210, 255}},
 };
 static_assert(sizeof(kEnemyDefs) / sizeof(kEnemyDefs[0]) == static_cast<size_t>(EnemyType::Count),
               "Every EnemyType needs an EnemyDef");
@@ -84,10 +85,10 @@ void SeparateEnemies(std::vector<Enemy>& enemies, float dt) {
 
 constexpr float kBulletDamage = 10.0f;
 
-void FireRing(Game& game, Vector2 from, int count, float speed, float angleOffset) {
+void FireRing(Game& game, Vector2 from, int count, float speed, float angleOffset, float damage = kBulletDamage) {
     for (int i = 0; i < count; ++i) {
         float a = angleOffset + i * (2.0f * PI / count);
-        game.SpawnEnemyBullet(from, Vector2Scale(util::FromAngle(a), speed), kBulletDamage);
+        game.SpawnEnemyBullet(from, Vector2Scale(util::FromAngle(a), speed), damage);
     }
 }
 
@@ -146,6 +147,118 @@ void UpdateBoss(Game& game, Enemy& boss, float dt) {
     ++boss.patternIndex;
 }
 
+// The Final Exam: Jungle Ops (secret stage). Same idea as the regular boss but
+// faster and denser: four patterns, volleys of aimed fans, and it calls in
+// bandana'd Group Projects as backup.
+constexpr float kJungleBulletDamage = 12.0f;
+constexpr int kMaxJungleElites = 4;
+
+void UpdateJungleBoss(Game& game, Enemy& boss, float dt) {
+    const bool enraged = boss.hp < boss.maxHp * 0.5f;
+
+    boss.summonTimer -= dt;
+    if (boss.summonTimer <= 0.0f) {
+        boss.summonTimer = enraged ? 9.0f : 12.0f;
+        int elites = 0;
+        for (const Enemy& e : game.enemies) elites += (e.alive && e.IsElite()) ? 1 : 0;
+        for (int i = 0; i < 2 && elites < kMaxJungleElites; ++i, ++elites) {
+            Vector2 offset = Vector2Scale(util::FromAngle(util::RandFloat(0.0f, 2.0f * PI)), boss.Radius() + 70.0f);
+            game.SpawnEnemy(EnemyType::GroupProject, Vector2Add(boss.pos, offset));
+        }
+        const int n = enraged ? 10 : 8;
+        for (int i = 0; i < n; ++i) {
+            Vector2 offset = Vector2Scale(util::FromAngle(i * 2.0f * PI / n), boss.Radius() + 30.0f);
+            game.SpawnEnemy(EnemyType::PopQuiz, Vector2Add(boss.pos, offset));
+        }
+    }
+
+    Vector2 toPlayer = util::SafeNormalize(Vector2Subtract(game.player.pos, boss.pos));
+
+    // Follow-up volleys of an aimed fan.
+    if (boss.volleys > 0) {
+        boss.volleyTimer -= dt;
+        if (boss.volleyTimer <= 0.0f) {
+            boss.volleyTimer = 0.28f;
+            --boss.volleys;
+            const int n = enraged ? 15 : 11;
+            for (int i = 0; i < n; ++i) {
+                float offset = (static_cast<float>(i) - (n - 1) * 0.5f) * 0.11f;
+                game.SpawnEnemyBullet(boss.pos, Vector2Scale(Vector2Rotate(toPlayer, offset), 330.0f),
+                                      kJungleBulletDamage);
+            }
+        }
+    }
+
+    // Spiral burst: five arms (enraged: a second, counter-rotating set).
+    if (boss.burstTimer > 0.0f) {
+        boss.burstTimer -= dt;
+        boss.burstEmit -= dt;
+        while (boss.burstEmit <= 0.0f) {
+            boss.burstEmit += 0.06f;
+            boss.spiralAngle += 0.3f;
+            for (int arm = 0; arm < 5; ++arm) {
+                float a = boss.spiralAngle + arm * (2.0f * PI / 5.0f);
+                game.SpawnEnemyBullet(boss.pos, Vector2Scale(util::FromAngle(a), 250.0f), kJungleBulletDamage);
+                if (enraged) {
+                    game.SpawnEnemyBullet(boss.pos, Vector2Scale(util::FromAngle(-a), 200.0f), kJungleBulletDamage);
+                }
+            }
+        }
+        return;
+    }
+
+    boss.attackTimer -= dt;
+    if (boss.attackTimer > 0.0f) return;
+    boss.attackTimer = enraged ? 1.15f : 1.6f;
+
+    switch (boss.patternIndex % 4) {
+        case 0:  // Double ring: a fast one and a slow one, offset.
+            FireRing(game, boss.pos, enraged ? 40 : 32, 260.0f, util::RandFloat(0.0f, PI), kJungleBulletDamage);
+            FireRing(game, boss.pos, enraged ? 40 : 32, 170.0f, util::RandFloat(0.0f, PI), kJungleBulletDamage);
+            break;
+        case 1:  // Spiral.
+            boss.burstTimer = 2.2f;
+            boss.burstEmit = 0.0f;
+            break;
+        case 2:  // Three volleys of aimed fans.
+            boss.volleys = 3;
+            boss.volleyTimer = 0.0f;
+            break;
+        case 3: {  // Streams: 8 lanes of paper, each lane a line of faster and faster balls.
+            float base = util::RandFloat(0.0f, PI);
+            for (int lane = 0; lane < 8; ++lane) {
+                Vector2 dir = util::FromAngle(base + lane * (PI / 4.0f));
+                for (int k = 0; k < 5; ++k) {
+                    game.SpawnEnemyBullet(boss.pos, Vector2Scale(dir, 170.0f + 45.0f * k), kJungleBulletDamage);
+                }
+            }
+            break;
+        }
+    }
+    ++boss.patternIndex;
+}
+
+// Secret stage: bandana'd shooters throw crumpled paper at the player.
+void UpdateShooter(Game& game, Enemy& e, float dt) {
+    constexpr float kRange = 620.0f;
+    e.shootTimer -= dt;
+    if (e.shootTimer > 0.0f) return;
+    Vector2 to = Vector2Subtract(game.player.pos, e.pos);
+    if (Vector2LengthSqr(to) > kRange * kRange) {
+        e.shootTimer = 0.5f;
+        return;
+    }
+    Vector2 dir = util::SafeNormalize(to);
+    if (e.IsElite()) {
+        // Elites throw a ring of paper.
+        e.shootTimer = util::RandFloat(4.0f, 5.5f);
+        FireRing(game, e.pos, 10, 175.0f, util::RandFloat(0.0f, PI), 6.0f);
+    } else {
+        e.shootTimer = util::RandFloat(4.0f, 7.0f);
+        game.SpawnEnemyBullet(e.pos, Vector2Scale(dir, 190.0f), 5.0f);
+    }
+}
+
 // Group Projects keep "delegating" Worksheets around themselves.
 void UpdateGroupProject(Game& game, Enemy& e, float dt) {
     e.summonTimer -= dt;
@@ -185,6 +298,23 @@ Enemy MakeEnemy(EnemyType type, Vector2 pos, float hpMultiplier, int id) {
     return e;
 }
 
+void GiveBandana(Enemy& e) {
+    if (e.bandana) return;
+    e.bandana = true;
+    if (e.IsBoss()) return;  // the boss has its own patterns
+    const bool canShoot =
+        e.type == EnemyType::Worksheet || e.type == EnemyType::Essay || e.type == EnemyType::Textbook;
+    e.shooter = e.IsElite() || (canShoot && util::RandFloat(0.0f, 1.0f) < 0.3f);
+    e.shootTimer = util::RandFloat(2.0f, 6.0f);
+}
+
+void SlowEnemy(Enemy& e, float amount, float duration) {
+    if (e.IsBoss()) amount *= 0.4f;
+    else if (e.IsElite()) amount *= 0.7f;
+    if (amount > e.slowAmount || e.slowTimer <= 0.0f) e.slowAmount = amount;
+    if (duration > e.slowTimer) e.slowTimer = duration;
+}
+
 void UpdateEnemies(Game& game, float dt) {
     Player& player = game.player;
 
@@ -202,11 +332,20 @@ void UpdateEnemies(Game& game, float dt) {
             continue;
         }
 
-        if (e.IsBoss()) UpdateBoss(game, e, dt);
+        if (e.type == EnemyType::JungleOps) UpdateJungleBoss(game, e, dt);
+        else if (e.IsBoss()) UpdateBoss(game, e, dt);
         else if (e.IsElite()) UpdateGroupProject(game, e, dt);
+        if (e.shooter) UpdateShooter(game, e, dt);
+
+        if (e.markTimer > 0.0f) e.markTimer -= dt;
+        float speed = e.speed;
+        if (e.slowTimer > 0.0f) {
+            e.slowTimer -= dt;
+            speed *= 1.0f - e.slowAmount;
+        }
 
         Vector2 dir = util::SafeNormalize(toPlayer, {0.0f, 0.0f});
-        Vector2 velocity = Vector2Add(Vector2Scale(dir, e.speed), e.knockVel);
+        Vector2 velocity = Vector2Add(Vector2Scale(dir, speed), e.knockVel);
         e.pos = Vector2Add(e.pos, Vector2Scale(velocity, dt));
         e.knockVel = util::Damp(e.knockVel, 8.0f, dt);
 

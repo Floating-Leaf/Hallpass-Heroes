@@ -46,16 +46,33 @@ get filler rewards instead: **Snack Break** (heal 30% HP) or **Extra Credit**
 Every level-up screen has two extra buttons:
 
 - **Skip**: you get 3 per run. Skipping gives nothing; losing the level is the penalty.
-- **Re-roll**: re-rolls are a rare drop (a spinning white die). Regular homework
-  almost never drops one; Group Project elites drop one about a quarter of the
-  time. Collected re-rolls are shown on the HUD under the kill count, and each
+- **Re-roll**: re-rolls are a rare drop (a spinning white die). A typical run
+  finds only about 2 to 4; Group Project elites are a bit more likely to drop
+  one. Collected re-rolls are shown on the HUD under the kill count, and each
   one swaps the current 3 cards for 3 new ones.
 
-The XP curve is tuned so a typical build finishes maxing out around the 10:00
-boss fight rather than before it.
+**Magnet** is another rare drop (a red horseshoe magnet), slightly rarer than a
+re-roll. Picking it up pulls **every** gold star on the map to you for about 5
+seconds; a red bar on the HUD shows the time left.
 
-**Weapons:** Paper Plane, Stapler, Dog, Lighter, Pencil, Ruler, Scissors.
-**Passives:** Backpack, Sharpener, Hall Pass (dash), Detention (cursed).
+Drop odds live in `src/game.h` (`kRerollDropChance`, `kMagnetDropChance` and
+their elite versions). After the third drop of a kind in one run, each extra
+one gets much less likely, so big-kill runs don't flood you with them.
+
+The XP curve ramps up to level 30 and then stays nearly flat. A typical
+build (5-6 items plus a couple of combos, ~35-40 levels) finishes maxing out
+around the 10:00 boss fight. A run going for all three ultimates needs level ~60
+by 10:00, which only a strong run with lots of kills gets to.
+
+**Weapons:** Paper Plane, Stapler, Dog, Lighter, Pencil, Ruler, Scissors,
+Glue Stick (sticky puddles that slow and lightly damage), Highlighter (marks
+nearby enemies; marked enemies take +25% damage from everything).
+**Passives:** Backpack, Sharpener, Hall Pass (dash), Detention (cursed),
+Calculator (crit chance for all weapons; crits deal double damage and show an
+orange number with a `!`).
+
+Glue Stick, Highlighter and Calculator are useful on their own but have **no
+combo**. Every slot they take is one fewer for combo ingredients.
 
 ### Combos and ultimates
 
@@ -89,6 +106,32 @@ Spoilers for the full recipe list:
 
 A banner announces each combo or ultimate when it unlocks.
 
+### Secret stage: Operation Homework (spoilers)
+
+If you own **all three ultimates** (Devil Dog Gone Wild, Pop Quiz Air Cav and
+Expelled) **before the boss spawns**, the secret stage starts the moment the
+third ultimate forms: a big **OPERATION HOMEWORK** banner and a short fade, and
+the classroom turns into a jungle (grass, mud, ferns and palm trees). Getting
+the third ultimate after the boss has spawned does nothing special.
+
+In the jungle:
+
+- The music switches to **"Swamp Stomp"**, an original swampy rock loop.
+- Homework wears bandanas and some of it throws crumpled paper at you;
+  bandana'd Group Projects throw rings of paper.
+- Enemies spawn 40% faster and have 60% more HP.
+- At the boss time the regular boss is replaced by **The Final Exam: Jungle
+  Ops**: far more HP, faster and denser paper patterns (double rings, 5-arm
+  spirals, triple aimed volleys, paper streams) and it calls in bandana'd
+  Group Projects. Beating it shows a special **Mission Accomplished** screen
+  and unlocks the secret **Jungle Graduate** achievement.
+
+Getting there takes about 62 level-up picks (11 items to level 5 plus 8
+merges) while juggling only 5-6 slots, so it needs a strong, focused run.
+
+The boss spawn time is a single value, `cfg::kBossSpawnTime` in
+`src/config.h` (10:00 by default). The secret stage deadline uses the same value.
+
 ### The homework
 
 | Enemy | Arrives | Notes |
@@ -99,6 +142,7 @@ A banner announces each combo or ultimate when it unlocks.
 | Group Project (elite) | 4:00, then every 2 min | Summons Worksheets, drops a chest worth a free level-up |
 | Textbook | 5:00 | Slow tank that shoves you back |
 | **The Final Exam** (boss) | 10:00 | Paper rings, spirals and aimed fans; summons Pop Quizzes. Beat it to win |
+| **The Final Exam: Jungle Ops** (secret boss) | 10:00, secret stage only | See the secret stage section above |
 
 Spawn rate, wave size and enemy HP step up every minute. Arrows at the
 screen edge point to off-screen chests, elites and the boss.
@@ -167,10 +211,12 @@ python3 tools/gen_audio.py
 | `assets/sfx/achievement.wav` | Achievement unlocked |
 | `assets/sfx/menu_select.wav` | Menu navigation |
 | `assets/music/hallway_hustle.wav` | "Hallway Hustle", a 32 second chiptune loop (120 BPM) |
+| `assets/music/swamp_stomp.wav` | "Swamp Stomp", a 30 second swampy 60s-style rock shuffle (96 BPM) for the secret stage |
 
 The `assets/` folder is copied next to the executable on every build. If the
 audio device or any file is missing, that sound is skipped and the game keeps
-running. Rapid repeats of the same sound are throttled so a big swarm stays listenable.
+running. If `swamp_stomp.wav` is missing, the secret stage keeps the normal
+music. Rapid repeats of the same sound are throttled so a big swarm stays listenable.
 
 ## Visual feedback
 
@@ -185,21 +231,21 @@ running. Rapid repeats of the same sound are throttled so a big swarm stays list
 | `src/main.cpp` | Window setup and main loop |
 | `src/game.*` | Game state, update order, shared queries (nearest enemy, damage) |
 | `src/player.*` | Player movement, HP, knockback |
-| `src/enemy.*` | Enemy types, boss/elite behaviour, crowd separation, contact damage |
+| `src/enemy.*` | Enemy types, boss/elite behaviour (incl. Jungle Ops), bandana shooters, slows and marks, crowd separation, contact damage |
 | `src/spawner.*` | Off-screen spawning, unlock schedule, difficulty ramp, boss timing |
-| `src/weapon.*` | Weapon base class and the 7 base weapons |
+| `src/weapon.*` | Weapon base class and the 9 base weapons |
 | `src/combo_weapon.*` | The 5 combos and 3 ultimates |
 | `src/items.*` | Item catalogue: names, descriptions, level-up text, flavor hints, combo recipes |
 | `src/effect.*` | Short visual effects (explosions, shockwaves) and damage numbers |
-| `src/pickup.*` | Gold star (XP) drops, magnet pickup, elite chests, re-roll tokens |
+| `src/pickup.*` | Gold star (XP) drops, star pull-in, elite chests, re-roll and magnet drops |
 | `src/projectile.*` | Player projectiles and the boss's paper bullets |
-| `src/render.*` | All world drawing (swap shapes for sprites here) |
+| `src/render.*` | All world drawing incl. the jungle map (swap shapes for sprites here) |
 | `src/ui.*` | HUD, level-up picker, banners, toasts, shared UI widgets |
 | `src/menu.*` | Main menu, achievements page, pause and end-of-run screens |
 | `src/achievements.*` | Achievement list and the `save.dat` save file |
 | `src/audio.*` | Sound effects and music (skips missing files gracefully) |
 | `tools/gen_audio.py` | Synthesizes every sound and the music loop into `assets/` |
-| `src/config.h` | Screen, map and global constants |
+| `src/config.h` | Screen, map and global constants, including the boss spawn time |
 
 ## Progress
 
@@ -209,5 +255,5 @@ running. Rapid repeats of the same sound are throttled so a big swarm stays list
 - [x] Stage 4: combos and ultimates, shared item slots, filler rewards, slower XP curve
 - [x] Stage 4b: combos need both ingredients maxed, hidden recipes with flavor hints, Skip and Re-roll, Devil Dog fire team, Air Cav helicopters
 - [x] Stage 5: main menu, achievements + save file, pause/stats screens, sound and music, visual polish
-- [ ] Stage 6: secret stage Operation Homework and Jungle Ops boss
+- [x] Stage 6: Glue Stick, Highlighter, Calculator, rarer re-rolls, Magnet drop, secret stage Operation Homework and Jungle Ops boss
 - [ ] Stage 7: balance pass

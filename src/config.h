@@ -17,6 +17,10 @@ constexpr float kTileSize = 64.0f;
 constexpr float kSpawnDistance = 820.0f;
 constexpr int kMaxEnemies = 500;
 
+// When The Final Exam shows up (seconds). The secret stage only unlocks if all
+// three ultimates are formed before this time, so changing it moves both.
+constexpr float kBossSpawnTime = 600.0f;
+
 // Largest simulation step, so a hitch never teleports things through walls.
 constexpr float kMaxFrameTime = 1.0f / 30.0f;
 
