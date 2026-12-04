@@ -8,6 +8,8 @@ class Game;
 
 enum class ProjectileKind {
     Pencil,
+    PaperPlane,
+    Staple,
 };
 
 struct Projectile {

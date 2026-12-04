@@ -72,7 +72,19 @@ void DrawFloor(const Camera2D& camera) {
 
 void DrawPlayer(const Player& player) {
     const bool hurt = player.hurtTimer > 0.0f;
-    const Color body = hurt ? Color{235, 80, 80, 255} : Color{70, 130, 220, 255};
+    Color body = hurt ? Color{235, 80, 80, 255} : Color{70, 130, 220, 255};
+
+    if (player.IsDashing()) {
+        // Afterimages trailing behind the dash.
+        for (int i = 1; i <= 3; ++i) {
+            Vector2 ghost = Vector2Subtract(player.pos, Vector2Scale(player.dashDir, 14.0f * i));
+            DrawCircleV(ghost, player.radius, Color{120, 220, 120, static_cast<unsigned char>(120 - i * 30)});
+        }
+    }
+    if (player.IsInvulnerable() && !hurt) {
+        // Blink while invincible.
+        if (static_cast<int>(GetTime() * 20.0) % 2 == 0) body = Color{170, 235, 170, 255};
+    }
 
     // Backpack peeking out behind the player, opposite the facing direction.
     Vector2 back = Vector2Subtract(player.pos, Vector2Scale(player.facing, player.radius * 0.7f));
@@ -93,7 +105,9 @@ void DrawEnemy(const Enemy& enemy) {
     const float s = enemy.size;
     Rectangle rect{enemy.pos.x - s * 0.5f, enemy.pos.y - s * 0.5f, s, s};
 
-    Color fill = enemy.hitFlash > 0.0f ? Color{255, 120, 120, 255} : def.color;
+    Color fill = def.color;
+    if (enemy.IsBurning()) fill = Color{255, 200, 150, 255};
+    if (enemy.hitFlash > 0.0f) fill = Color{255, 120, 120, 255};
     DrawRectangleRec(rect, fill);
     // Ruled lines so it reads as paper.
     for (float ly = rect.y + s * 0.3f; ly < rect.y + s - 3; ly += s * 0.22f) {
@@ -101,6 +115,16 @@ void DrawEnemy(const Enemy& enemy) {
     }
     DrawRectangleLinesEx(rect, 2.0f, Color{60, 60, 70, 255});
     DrawTextCentered(def.label, enemy.pos, static_cast<int>(s * 0.4f), Color{200, 40, 40, 255});
+
+    if (enemy.IsBurning()) {
+        // Little flame licking the top edge.
+        float flicker = sinf(static_cast<float>(GetTime()) * 25.0f + enemy.id) * 2.0f;
+        Vector2 base{enemy.pos.x + s * 0.25f, rect.y + 2};
+        DrawTriangle({base.x, base.y - 10 - flicker}, {base.x - 5, base.y}, {base.x + 5, base.y},
+                     Color{250, 130, 40, 230});
+        DrawTriangle({base.x, base.y - 5 - flicker}, {base.x - 2.5f, base.y}, {base.x + 2.5f, base.y},
+                     Color{255, 230, 90, 255});
+    }
 
     // Small HP bar once damaged.
     if (enemy.hp < enemy.maxHp) {
@@ -122,7 +146,121 @@ void DrawProjectile(const Projectile& p) {
             DrawCircleV(Vector2Subtract(p.pos, Vector2Scale(dir, 11)), 3.0f, Color{240, 140, 160, 255});
             break;
         }
+        case ProjectileKind::PaperPlane: {
+            // Folded paper triangle pointing along its velocity.
+            Vector2 dir = util::SafeNormalize(p.vel);
+            Vector2 side{-dir.y, dir.x};
+            float r = p.radius * 1.4f;
+            Vector2 nose = Vector2Add(p.pos, Vector2Scale(dir, r));
+            Vector2 tail = Vector2Subtract(p.pos, Vector2Scale(dir, r * 0.8f));
+            Vector2 left = Vector2Add(tail, Vector2Scale(side, r * 0.8f));
+            Vector2 right = Vector2Subtract(tail, Vector2Scale(side, r * 0.8f));
+            const Color paper{250, 250, 255, 255};
+            const Color fold{150, 170, 210, 255};
+            // raylib wants counter-clockwise winding; draw both to be safe.
+            DrawTriangle(nose, left, right, paper);
+            DrawTriangle(nose, right, left, paper);
+            DrawLineEx(nose, left, 1.5f, fold);
+            DrawLineEx(nose, right, 1.5f, fold);
+            DrawLineEx(nose, tail, 1.5f, fold);
+            break;
+        }
+        case ProjectileKind::Staple: {
+            float angle = atan2f(p.vel.y, p.vel.x) * RAD2DEG;
+            DrawRectanglePro({p.pos.x, p.pos.y, 10, 3}, {5, 1.5f}, angle, Color{200, 205, 215, 255});
+            break;
+        }
     }
+}
+
+void DrawStar(Vector2 center, float outerRadius, float innerRadius, float rotation, Color color) {
+    Vector2 pts[10];
+    for (int i = 0; i < 10; ++i) {
+        float r = (i % 2 == 0) ? outerRadius : innerRadius;
+        float a = rotation - PI * 0.5f + i * (PI / 5.0f);
+        pts[i] = {center.x + cosf(a) * r, center.y + sinf(a) * r};
+    }
+    for (int i = 0; i < 10; ++i) {
+        // Fan from the center, wound counter-clockwise for raylib.
+        DrawTriangle(center, pts[(i + 1) % 10], pts[i], color);
+    }
+}
+
+void DrawXpStar(Vector2 pos, int value, float time) {
+    float size = 6.0f + fminf(static_cast<float>(value), 20.0f) * 0.5f;
+    float bob = sinf(time * 4.0f + pos.x * 0.05f) * 1.5f;
+    Vector2 c{pos.x, pos.y + bob};
+    Color color = value >= 10 ? Color{255, 120, 220, 255} : (value >= 3 ? Color{120, 220, 255, 255} : GOLD);
+    DrawStar(c, size + 1.5f, (size + 1.5f) * 0.45f, 0.0f, Color{120, 80, 10, 255});
+    DrawStar(c, size, size * 0.45f, 0.0f, color);
+}
+
+void DrawDog(Vector2 pos, Vector2 facing, bool biting) {
+    const Color fur{170, 115, 65, 255};
+    const Color dark{90, 55, 30, 255};
+    Vector2 side{-facing.y, facing.x};
+
+    // Tail, body, head.
+    DrawLineEx(Vector2Subtract(pos, Vector2Scale(facing, 10)), Vector2Subtract(pos, Vector2Scale(facing, 18)), 3.0f,
+               dark);
+    DrawCircleV(pos, 11.0f, fur);
+    Vector2 head = Vector2Add(pos, Vector2Scale(facing, 11.0f));
+    DrawCircleV(head, 8.0f, fur);
+    DrawCircleV(Vector2Add(head, Vector2Scale(side, 6.0f)), 3.5f, dark);   // ear
+    DrawCircleV(Vector2Subtract(head, Vector2Scale(side, 6.0f)), 3.5f, dark);
+    DrawCircleV(Vector2Add(head, Vector2Scale(facing, 6.0f)), 2.5f, BLACK);  // nose
+    if (biting) {
+        DrawCircleLinesV(Vector2Add(head, Vector2Scale(facing, 10.0f)), 9.0f, WHITE);
+    }
+    DrawTextCentered("DOG", {pos.x, pos.y - 20}, 10, dark);
+}
+
+void DrawFlameAura(Vector2 center, float radius, float time) {
+    float pulse = 1.0f + sinf(time * 6.0f) * 0.03f;
+    float r = radius * pulse;
+    DrawCircleV(center, r, Color{255, 120, 30, 40});
+    DrawCircleV(center, r * 0.7f, Color{255, 180, 60, 30});
+    DrawCircleLinesV(center, r, Color{255, 120, 30, 150});
+    // Flickering flame tongues around the rim.
+    const int tongues = 14;
+    for (int i = 0; i < tongues; ++i) {
+        float a = time * 1.5f + i * (2.0f * PI / tongues);
+        float h = 8.0f + 5.0f * sinf(time * 9.0f + i * 1.7f);
+        Vector2 dir = util::FromAngle(a);
+        Vector2 base = Vector2Add(center, Vector2Scale(dir, r - 4.0f));
+        DrawCircleV(base, h * 0.5f, Color{255, 140, 40, 120});
+        DrawCircleV(Vector2Add(base, Vector2Scale(dir, h * 0.4f)), h * 0.3f, Color{255, 220, 90, 140});
+    }
+}
+
+void DrawRulerSwing(Vector2 center, Vector2 dir, float range, float arc, float progress) {
+    float baseDeg = atan2f(dir.y, dir.x) * RAD2DEG;
+    float halfDeg = arc * 0.5f * RAD2DEG;
+    unsigned char alpha = static_cast<unsigned char>(160 * (1.0f - progress));
+    DrawCircleSector(center, range, baseDeg - halfDeg, baseDeg + halfDeg, 24, Color{120, 200, 140, alpha});
+
+    // The ruler itself sweeping across the arc.
+    float a = (baseDeg - halfDeg + progress * 2.0f * halfDeg) * DEG2RAD;
+    Vector2 rdir = util::FromAngle(a);
+    Vector2 start = Vector2Add(center, Vector2Scale(rdir, 14.0f));
+    float len = range - 14.0f;
+    DrawRectanglePro({start.x, start.y, len, 12}, {0, 6}, a * RAD2DEG, Color{240, 220, 120, 255});
+    for (int t = 1; t < 8; ++t) {
+        Vector2 tick = Vector2Add(start, Vector2Scale(rdir, len * t / 8.0f));
+        DrawCircleV(tick, 1.5f, Color{90, 70, 40, 255});
+    }
+}
+
+void DrawScissorBlade(Vector2 pos, float angle, float radius) {
+    float deg = angle * RAD2DEG;
+    const Color steel{210, 215, 225, 255};
+    // Two crossed blades and a handle ring.
+    DrawRectanglePro({pos.x, pos.y, radius * 2.2f, radius * 0.45f}, {radius * 1.1f, radius * 0.225f}, deg + 20.0f,
+                     steel);
+    DrawRectanglePro({pos.x, pos.y, radius * 2.2f, radius * 0.45f}, {radius * 1.1f, radius * 0.225f}, deg - 20.0f,
+                     steel);
+    DrawCircleLinesV(pos, radius * 0.4f, Color{220, 90, 110, 255});
+    DrawCircleV(pos, 2.0f, Color{60, 60, 70, 255});
 }
 
 }  // namespace render

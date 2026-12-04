@@ -11,8 +11,8 @@
 namespace {
 
 const EnemyDef kEnemyDefs[] = {
-    // name        label  hp     speed  size   dps    kbResist  color
-    {"Worksheet", "HW", 12.0f, 70.0f, 30.0f, 8.0f,  0.0f, {245, 245, 235, 255}},
+    // name        label  hp     speed  size   dps    kbResist  xp  color
+    {"Worksheet", "HW", 12.0f, 70.0f, 30.0f, 8.0f,  0.0f,     1,  {245, 245, 235, 255}},
 };
 static_assert(sizeof(kEnemyDefs) / sizeof(kEnemyDefs[0]) == static_cast<size_t>(EnemyType::Count),
               "Every EnemyType needs an EnemyDef");
@@ -88,6 +88,7 @@ Enemy MakeEnemy(EnemyType type, Vector2 pos, float hpMultiplier, int id) {
     e.size = def.size;
     e.contactDps = def.contactDps;
     e.knockbackResist = def.knockbackResist;
+    e.xpValue = def.xpValue;
     return e;
 }
 
@@ -104,6 +105,17 @@ void UpdateEnemies(Game& game, float dt) {
         e.knockVel = util::Damp(e.knockVel, 8.0f, dt);
 
         if (e.hitFlash > 0.0f) e.hitFlash -= dt;
+
+        if (e.burnTimer > 0.0f) {
+            constexpr float kBurnTickInterval = 0.25f;
+            e.burnTimer -= dt;
+            e.burnTick -= dt;
+            if (e.burnTick <= 0.0f) {
+                e.burnTick += kBurnTickInterval;
+                game.DamageEnemy(e, e.burnDps * kBurnTickInterval, {0.0f, 0.0f}, 0.0f);
+                if (!e.alive) continue;
+            }
+        }
 
         float touchDist = e.Radius() + player.radius;
         if (Vector2LengthSqr(Vector2Subtract(player.pos, e.pos)) < touchDist * touchDist) {

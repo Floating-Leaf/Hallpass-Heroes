@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include <cstdio>
+#include <cstring>
 
 #include "config.h"
 #include "game.h"
@@ -21,6 +22,36 @@ void DrawBar(Rectangle r, float frac, Color fill, Color back) {
     DrawRectangleLinesEx(r, 2.0f, Color{15, 15, 20, 255});
 }
 
+// Simple word wrap inside `box` using the default font.
+void DrawWrappedText(const char* text, Rectangle box, int fontSize, Color color) {
+    std::string line;
+    std::string word;
+    float y = box.y;
+    auto flush = [&]() {
+        if (!line.empty()) {
+            DrawText(line.c_str(), static_cast<int>(box.x), static_cast<int>(y), fontSize, color);
+            y += fontSize + 6;
+            line.clear();
+        }
+    };
+    for (const char* c = text;; ++c) {
+        if (*c == ' ' || *c == '\0') {
+            std::string candidate = line.empty() ? word : line + " " + word;
+            if (!line.empty() && MeasureText(candidate.c_str(), fontSize) > box.width) {
+                flush();
+                line = word;
+            } else {
+                line = candidate;
+            }
+            word.clear();
+            if (*c == '\0') break;
+        } else {
+            word += *c;
+        }
+    }
+    flush();
+}
+
 void DimScreen(unsigned char alpha) {
     DrawRectangle(0, 0, cfg::kScreenWidth, cfg::kScreenHeight, Color{0, 0, 0, alpha});
 }
@@ -36,31 +67,129 @@ std::string FormatTime(float seconds) {
 
 void DrawHud(const Game& game) {
     const Player& p = game.player;
-    char buf[64];
+    char buf[96];
 
-    // HP bar (top-left).
-    DrawBar({16, 16, 260, 22}, p.hp / p.maxHp, Color{220, 60, 60, 255}, Color{70, 25, 25, 255});
+    // XP bar across the very top.
+    DrawBar({0, 0, static_cast<float>(cfg::kScreenWidth), 14}, static_cast<float>(p.xp) / p.xpToNext,
+            Color{90, 170, 250, 255}, Color{20, 30, 50, 230});
+
+    // HP bar (top-left, under the XP bar).
+    DrawBar({16, 24, 260, 22}, p.hp / p.maxHp, Color{220, 60, 60, 255}, Color{70, 25, 25, 255});
     std::snprintf(buf, sizeof(buf), "HP %d / %d", static_cast<int>(p.hp + 0.999f), static_cast<int>(p.maxHp));
-    DrawText(buf, 24, 19, 18, kText);
+    DrawText(buf, 24, 27, 18, kText);
+
+    // Level badge.
+    std::snprintf(buf, sizeof(buf), "LV %d", p.level);
+    DrawRectangle(16, 52, MeasureText(buf, 20) + 16, 26, kPanel);
+    DrawText(buf, 24, 55, 20, Color{120, 200, 255, 255});
+
+    // Dash readiness (only with Hall Pass).
+    if (p.canDash) {
+        float ready = p.dashCooldown <= 0.0f ? 1.0f : 1.0f - p.dashCooldown / p.dashCooldownMax;
+        DrawBar({110, 56, 120, 18}, ready, Color{120, 220, 120, 255}, Color{30, 60, 30, 255});
+        DrawText(p.dashCooldown <= 0.0f ? "DASH [Space]" : "DASH", 116, 58, 14, kText);
+    }
 
     // Timer (top-center).
     std::string time = FormatTime(game.runTime);
-    render::DrawTextCentered(time.c_str(), {cfg::kScreenWidth * 0.5f, 28}, 32, kText);
+    render::DrawTextCentered(time.c_str(), {cfg::kScreenWidth * 0.5f, 38}, 32, kText);
 
     // Kills (top-right).
     std::snprintf(buf, sizeof(buf), "Kills: %d", game.kills);
     int w = MeasureText(buf, 22);
-    DrawRectangle(cfg::kScreenWidth - w - 32, 12, w + 20, 32, kPanel);
-    DrawText(buf, cfg::kScreenWidth - w - 22, 18, 22, kText);
+    DrawRectangle(cfg::kScreenWidth - w - 32, 22, w + 20, 32, kPanel);
+    DrawText(buf, cfg::kScreenWidth - w - 22, 28, 22, kText);
 
-    // Owned items (bottom-left).
+    // Owned weapons (bottom-left) and passives (bottom-right).
     int y = cfg::kScreenHeight - 36;
     for (const auto& weapon : game.weapons) {
-        std::snprintf(buf, sizeof(buf), "%s  Lv %d", weapon->Name(), weapon->Level());
+        const ItemInfo& info = GetWeaponInfo(weapon->Id());
+        std::snprintf(buf, sizeof(buf), "%s  Lv %d", info.name, weapon->Level());
         int tw = MeasureText(buf, 18);
-        DrawRectangle(12, y - 4, tw + 16, 26, kPanel);
-        DrawText(buf, 20, y, 18, Color{250, 210, 80, 255});
+        DrawRectangle(12, y - 4, tw + 26, 26, kPanel);
+        DrawRectangle(16, y, 6, 18, info.color);
+        DrawText(buf, 28, y, 18, weapon->IsMaxLevel() ? Color{255, 230, 120, 255} : kText);
         y -= 30;
+    }
+    std::snprintf(buf, sizeof(buf), "Weapons %d/%d", static_cast<int>(game.weapons.size()), game.WeaponSlots());
+    DrawRectangle(12, y + 2, MeasureText(buf, 14) + 12, 18, kPanel);
+    DrawText(buf, 18, y + 4, 14, Color{200, 200, 210, 255});
+
+    y = cfg::kScreenHeight - 36;
+    for (int i = 0; i < kPassiveCount; ++i) {
+        int lvl = game.passiveLevels[i];
+        if (lvl <= 0) continue;
+        const ItemInfo& info = GetPassiveInfo(static_cast<PassiveId>(i));
+        std::snprintf(buf, sizeof(buf), "%s  Lv %d", info.name, lvl);
+        int tw = MeasureText(buf, 18);
+        int x = cfg::kScreenWidth - tw - 28;
+        DrawRectangle(x - 14, y - 4, tw + 30, 26, kPanel);
+        DrawRectangle(x - 10, y, 6, 18, info.color);
+        DrawText(buf, x + 2, y, 18, lvl >= kItemMaxLevel ? Color{255, 230, 120, 255} : kText);
+        y -= 30;
+    }
+}
+
+Rectangle LevelUpCardRect(int index, int count) {
+    const float w = 300.0f;
+    const float h = 340.0f;
+    const float gap = 36.0f;
+    float total = count * w + (count - 1) * gap;
+    float x0 = (cfg::kScreenWidth - total) * 0.5f;
+    return {x0 + index * (w + gap), 200.0f, w, h};
+}
+
+void DrawLevelUp(const Game& game) {
+    DimScreen(160);
+    render::DrawTextCentered("LEVEL UP!", {cfg::kScreenWidth * 0.5f, 110}, 56, Color{250, 210, 80, 255});
+    render::DrawTextCentered("Pick one:  1 / 2 / 3,  arrows + Enter,  or click", {cfg::kScreenWidth * 0.5f, 160},
+                             20, Color{210, 210, 220, 255});
+
+    const int count = static_cast<int>(game.choices.size());
+    for (int i = 0; i < count; ++i) {
+        const LevelUpChoice& choice = game.choices[i];
+        const ItemInfo& info = GetChoiceInfo(choice);
+        Rectangle r = LevelUpCardRect(i, count);
+        bool selected = i == game.selectedChoice;
+        if (selected) r = {r.x - 6, r.y - 10, r.width + 12, r.height + 12};
+
+        DrawRectangleRec(r, selected ? Color{50, 50, 75, 245} : Color{32, 32, 48, 235});
+        DrawRectangleRec({r.x, r.y, r.width, 10}, info.color);
+        DrawRectangleLinesEx(r, selected ? 4.0f : 2.0f, selected ? Color{250, 210, 80, 255} : Color{90, 90, 110, 255});
+
+        // Hotkey number.
+        char key[12];
+        std::snprintf(key, sizeof(key), "%d", i + 1);
+        DrawText(key, static_cast<int>(r.x + 12), static_cast<int>(r.y + 18), 20, Color{150, 150, 170, 255});
+
+        // Icon placeholder: colored badge with initials (swap for a sprite later).
+        Vector2 iconC{r.x + r.width * 0.5f, r.y + 80};
+        DrawCircleV(iconC, 38, info.color);
+        DrawCircleLinesV(iconC, 38, Color{15, 15, 20, 255});
+        char initials[3] = {info.name[0], 0, 0};
+        const char* space = std::strchr(info.name, ' ');
+        if (space && space[1]) initials[1] = space[1];
+        render::DrawTextCentered(initials, iconC, 30, Color{20, 20, 30, 255});
+
+        render::DrawTextCentered(info.name, {iconC.x, r.y + 145}, 26, kText);
+
+        const char* tag;
+        char lvlBuf[32];
+        Color tagColor{120, 220, 120, 255};
+        if (choice.kind == LevelUpChoice::Kind::Snack) {
+            tag = "HEAL";
+        } else if (choice.nextLevel == 1) {
+            tag = choice.kind == LevelUpChoice::Kind::Weapon ? "NEW WEAPON" : "NEW PASSIVE";
+            tagColor = Color{250, 210, 80, 255};
+        } else {
+            std::snprintf(lvlBuf, sizeof(lvlBuf), "Lv %d  >  Lv %d", choice.nextLevel - 1, choice.nextLevel);
+            tag = lvlBuf;
+        }
+        if (info.cursed) tagColor = Color{220, 90, 220, 255};
+        render::DrawTextCentered(tag, {iconC.x, r.y + 178}, 20, tagColor);
+
+        DrawWrappedText(GetChoiceDescription(choice), {r.x + 20, r.y + 210, r.width - 40, r.height - 220}, 20,
+                        Color{215, 215, 225, 255});
     }
 }
 
@@ -83,8 +212,10 @@ void DrawGameOver(const Game& game) {
     render::DrawTextCentered(buf, {c.x, c.y + 10}, 26, kText);
     std::snprintf(buf, sizeof(buf), "Homework destroyed: %d", game.kills);
     render::DrawTextCentered(buf, {c.x, c.y + 45}, 26, kText);
+    std::snprintf(buf, sizeof(buf), "Reached level %d", game.player.level);
+    render::DrawTextCentered(buf, {c.x, c.y + 80}, 26, kText);
 
-    render::DrawTextCentered("Press Enter to try again", {c.x, c.y + 120}, 24, Color{250, 210, 80, 255});
+    render::DrawTextCentered("Press Enter to try again", {c.x, c.y + 140}, 24, Color{250, 210, 80, 255});
 }
 
 }  // namespace ui
