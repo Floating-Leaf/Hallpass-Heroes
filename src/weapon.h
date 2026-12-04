@@ -232,4 +232,61 @@ private:
     HitCooldowns hits_;
 };
 
+// Drops sticky puddles that slow and lightly damage enemies standing in them.
+class GlueStickWeapon : public Weapon {
+public:
+    GlueStickWeapon() : Weapon(WeaponId::GlueStick) {}
+    void Update(Game& game, float dt) override;
+    void DrawUnder(const Game& game) const override;
+
+protected:
+    void OnLevelUp(int newLevel) override;
+
+private:
+    struct Puddle {
+        Vector2 pos;
+        float life;
+        float maxLife;
+        float radius;
+    };
+    std::vector<Puddle> puddles_;
+    float damage_ = 3.0f;  // per tick
+    float cooldown_ = 2.4f;
+    float radius_ = 50.0f;
+    float life_ = 4.0f;
+    float slow_ = 0.4f;    // fraction of speed lost
+    int count_ = 1;
+    float timer_ = 0.6f;
+    float tick_ = 0.0f;
+    static constexpr float kTickInterval = 0.4f;
+};
+
+// Periodically marks nearby enemies; marked enemies take extra damage from everything.
+class HighlighterWeapon : public Weapon {
+public:
+    HighlighterWeapon() : Weapon(WeaponId::Highlighter) {}
+    void Update(Game& game, float dt) override;
+    void Draw(const Game& game) const override;
+
+protected:
+    void OnLevelUp(int newLevel) override;
+
+private:
+    float damage_ = 5.0f;
+    float cooldown_ = 2.5f;
+    float range_ = 280.0f;
+    float markDuration_ = 3.0f;
+    float markBonus_ = 0.25f;
+    int count_ = 3;
+    float timer_ = 0.8f;
+
+    // Strokes from the player to each newly marked enemy (visual only).
+    struct Stroke {
+        Vector2 to;
+        float life;
+    };
+    std::vector<Stroke> strokes_;
+    static constexpr float kStrokeTime = 0.2f;
+};
+
 std::unique_ptr<Weapon> CreateWeapon(WeaponId id);

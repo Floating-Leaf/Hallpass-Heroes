@@ -72,6 +72,148 @@ void DrawFloor(const Camera2D& camera) {
     DrawRectangleLinesEx({-ext - wall, -ext - wall, 2 * (ext + wall), 2 * (ext + wall)}, wall, kWall);
 }
 
+namespace {
+
+constexpr Color kGrassA{88, 138, 62, 255};
+constexpr Color kGrassB{80, 128, 57, 255};
+constexpr Color kMud{112, 84, 52, 255};
+constexpr Color kMudDark{88, 64, 40, 255};
+constexpr Color kFern{48, 104, 44, 255};
+constexpr Color kFernLight{96, 160, 70, 255};
+constexpr Color kTrunk{120, 86, 52, 255};
+constexpr Color kTrunkDark{92, 64, 38, 255};
+constexpr Color kFrond{40, 112, 52, 255};
+constexpr Color kFrondLight{70, 150, 70, 255};
+constexpr Color kJungleEdge{24, 58, 30, 255};
+
+// A palm-like tree: a curved trunk of stacked segments and a crown of leaf blades.
+void DrawPalm(Vector2 base, float height, float lean, unsigned int h) {
+    const int segments = 7;
+    Vector2 top = base;
+    for (int i = 0; i < segments; ++i) {
+        float t = static_cast<float>(i) / segments;
+        Vector2 p{base.x + lean * t * t * height, base.y - t * height};
+        DrawCircleV(p, 7.5f - t * 2.5f, (i % 2) ? kTrunk : kTrunkDark);
+        top = p;
+    }
+    // Shadow under the crown so it reads as tall.
+    DrawEllipse(static_cast<int>(base.x + 18), static_cast<int>(base.y + 4), 34, 12, Color{0, 30, 0, 60});
+    const int fronds = 7;
+    float spin = static_cast<float>(h % 360) * DEG2RAD;
+    for (int i = 0; i < fronds; ++i) {
+        float a = spin + i * (2.0f * PI / fronds);
+        Vector2 dir = util::FromAngle(a);
+        Vector2 side{-dir.y, dir.x};
+        float len = 38.0f + static_cast<float>((h >> (i * 3)) % 14);
+        Vector2 tip = Vector2Add(top, Vector2Add(Vector2Scale(dir, len), {0.0f, 10.0f}));  // droop
+        Vector2 l = Vector2Add(top, Vector2Add(Vector2Scale(dir, len * 0.45f), Vector2Scale(side, 8.0f)));
+        Vector2 r = Vector2Add(top, Vector2Subtract(Vector2Scale(dir, len * 0.45f), Vector2Scale(side, 8.0f)));
+        Color c = (i % 2) ? kFrond : kFrondLight;
+        DrawTriangle(top, l, tip, c);
+        DrawTriangle(top, tip, l, c);
+        DrawTriangle(top, r, tip, c);
+        DrawTriangle(top, tip, r, c);
+        DrawLineEx(top, tip, 1.5f, Color{30, 80, 36, 255});
+    }
+    DrawCircleV({top.x - 4, top.y + 3}, 4.0f, Color{110, 80, 40, 255});  // coconuts
+    DrawCircleV({top.x + 4, top.y + 4}, 4.0f, Color{100, 70, 35, 255});
+}
+
+void DrawFernTuft(Vector2 c, unsigned int h) {
+    const int blades = 5;
+    for (int i = 0; i < blades; ++i) {
+        float a = -PI * 0.5f + (static_cast<float>(i) - 2.0f) * 0.45f + static_cast<float>(h % 7) * 0.03f;
+        Vector2 dir = util::FromAngle(a);
+        Vector2 tip = Vector2Add(c, Vector2Scale(dir, 12.0f + static_cast<float>((h >> i) % 6)));
+        DrawLineEx(c, tip, 3.0f, (i % 2) ? kFern : kFernLight);
+    }
+}
+
+}  // namespace
+
+void DrawJungleFloor(const Camera2D& camera) {
+    // Extra margin so palm crowns from tiles just off-screen still show.
+    const float halfW = (cfg::kScreenWidth * 0.5f + 32.0f) / camera.zoom;
+    const float halfH = (cfg::kScreenHeight * 0.5f + 32.0f) / camera.zoom;
+    const float ext = cfg::kMapHalfExtent;
+    const float ts = cfg::kTileSize;
+    const float decoMargin = ts * 2.0f;
+
+    float left = fmaxf(camera.target.x - halfW, -ext);
+    float right = fminf(camera.target.x + halfW, ext);
+    float top = fmaxf(camera.target.y - halfH, -ext);
+    float bottom = fminf(camera.target.y + halfH, ext);
+    int x0 = static_cast<int>(std::floor(left / ts));
+    int x1 = static_cast<int>(std::ceil(right / ts));
+    int y0 = static_cast<int>(std::floor(top / ts));
+    int y1 = static_cast<int>(std::ceil(bottom / ts));
+
+    auto inMap = [&](int tx, int ty) {
+        float px = tx * ts;
+        float py = ty * ts;
+        return !(px >= ext || py >= ext || px + ts <= -ext || py + ts <= -ext);
+    };
+
+    // Pass 1: grass, mud and small plants.
+    for (int ty = y0; ty < y1; ++ty) {
+        for (int tx = x0; tx < x1; ++tx) {
+            if (!inMap(tx, ty)) continue;
+            float px = tx * ts;
+            float py = ty * ts;
+            unsigned int h = TileHash(tx, ty);
+            DrawRectangleV({px, py}, {ts, ts}, ((tx + ty) & 1) ? kGrassA : kGrassB);
+            for (int g = 0; g < 4; ++g) {  // grass flecks
+                float gx = px + 4 + static_cast<float>((h >> (g * 7)) % 56);
+                float gy = py + 4 + static_cast<float>((h >> (g * 7 + 3)) % 56);
+                DrawLineEx({gx, gy}, {gx + 1.5f, gy - 5.0f}, 1.5f, Color{62, 108, 46, 255});
+            }
+            unsigned int roll = h % 100;
+            if (roll < 12) {
+                // Mud puddle.
+                float mx = px + ts * 0.5f + static_cast<float>(static_cast<int>((h >> 8) % 17) - 8);
+                float my = py + ts * 0.5f + static_cast<float>(static_cast<int>((h >> 12) % 17) - 8);
+                float rw = 22.0f + static_cast<float>((h >> 16) % 14);
+                DrawEllipse(static_cast<int>(mx), static_cast<int>(my), rw, rw * 0.6f, kMudDark);
+                DrawEllipse(static_cast<int>(mx), static_cast<int>(my), rw * 0.82f, rw * 0.45f, kMud);
+                DrawEllipse(static_cast<int>(mx - rw * 0.25f), static_cast<int>(my - 3), rw * 0.2f, rw * 0.08f,
+                            Color{150, 120, 80, 160});
+            } else if (roll < 40) {
+                DrawFernTuft({px + 12 + static_cast<float>((h >> 9) % 40), py + 20 + static_cast<float>((h >> 14) % 36)},
+                             h);
+            } else if (roll < 44) {
+                // Little flowers.
+                Color petal = (h >> 20) & 1 ? Color{240, 120, 160, 255} : Color{250, 220, 90, 255};
+                for (int f = 0; f < 3; ++f) {
+                    Vector2 c{px + 10 + static_cast<float>((h >> (f * 5)) % 44), py + 10 + static_cast<float>((h >> (f * 5 + 2)) % 44)};
+                    DrawCircleV(c, 3.0f, petal);
+                    DrawCircleV(c, 1.2f, Color{120, 70, 30, 255});
+                }
+            }
+        }
+    }
+
+    // Pass 2: palms (taller, so they get their own pass and a wider margin).
+    int px0 = static_cast<int>(std::floor((left - decoMargin) / ts));
+    int px1 = static_cast<int>(std::ceil((right + decoMargin) / ts));
+    int py0 = static_cast<int>(std::floor((top - decoMargin) / ts));
+    int py1 = static_cast<int>(std::ceil((bottom + decoMargin) / ts));
+    for (int ty = py0; ty < py1; ++ty) {
+        for (int tx = px0; tx < px1; ++tx) {
+            if (!inMap(tx, ty)) continue;
+            unsigned int h = TileHash(tx * 3 + 11, ty * 5 - 7);
+            if (h % 100 >= 4) continue;
+            Vector2 base{tx * ts + ts * 0.5f, ty * ts + ts * 0.9f};
+            float height = 70.0f + static_cast<float>((h >> 8) % 40);
+            float lean = (static_cast<float>((h >> 4) % 21) - 10.0f) * 0.04f;
+            DrawPalm(base, height, lean, h);
+        }
+    }
+
+    // Dense undergrowth around the map edge.
+    const float wall = 36.0f;
+    DrawRectangleLinesEx({-ext - wall, -ext - wall, 2 * (ext + wall), 2 * (ext + wall)}, wall, kJungleEdge);
+}
+
 void DrawPlayer(const Player& player) {
     const bool hurt = player.hurtTimer > 0.0f;
     Color body = hurt ? Color{235, 80, 80, 255} : Color{70, 130, 220, 255};
@@ -204,8 +346,67 @@ void DrawEnemy(const Enemy& enemy, bool detentionMark) {
             break;
         }
 
+        case EnemyType::JungleOps: {
+            // The Final Exam in field gear: camo header band, a big red "F", subtitle.
+            DrawRectangleRec({rect.x + 8, rect.y + 8, s, s}, Color{0, 0, 0, 70});  // shadow
+            DrawRectangleRec(rect, fill);
+            Rectangle band{rect.x, rect.y, s, s * 0.22f};
+            DrawRectangleRec(band, Color{78, 104, 54, 255});
+            for (int i = 0; i < 9; ++i) {  // camo blotches
+                float bx = band.x + 10 + i * (s - 20) / 8.0f;
+                float by = band.y + band.height * (i % 2 ? 0.35f : 0.65f);
+                DrawEllipse(static_cast<int>(bx), static_cast<int>(by), 11, 6,
+                            (i % 3 == 0) ? Color{52, 72, 40, 255} : Color{120, 110, 70, 255});
+            }
+            DrawRuledLines({rect.x, rect.y + s * 0.15f, s, s * 0.85f}, s * 0.08f, ruled);
+            DrawCircleLinesV({rect.x + s * 0.78f, rect.y + s * 0.62f}, s * 0.14f, redInk);
+            DrawTextCentered("F", {rect.x + s * 0.78f, rect.y + s * 0.62f}, static_cast<int>(s * 0.2f), redInk);
+            DrawTextCentered("JUNGLE OPS", {enemy.pos.x - s * 0.12f, rect.y + s * 0.45f}, static_cast<int>(s * 0.11f),
+                             Color{60, 90, 40, 255});
+            DrawRectangleLinesEx(rect, 4.0f, Color{50, 70, 30, 255});
+            labelColor = RAYWHITE;
+            labelYOffset = -s * 0.39f;
+            break;
+        }
+
         case EnemyType::Count:
             break;
+    }
+
+    if (enemy.bandana) {
+        // Bandana tied across the top, with the knot's tails flapping on the right.
+        Color cloth = enemy.IsBoss() ? Color{190, 40, 40, 255} : Color{200, 50, 50, 255};
+        if (enemy.IsElite()) cloth = Color{70, 100, 60, 255};
+        float bh = fmaxf(5.0f, s * 0.16f);
+        float by = enemy.IsBoss() ? rect.y + s * 0.22f : rect.y + s * 0.08f;
+        DrawRectangleRec({rect.x - 1, by, s + 2, bh}, cloth);
+        for (int d = 0; d < 4; ++d) {  // dots on the cloth
+            DrawCircleV({rect.x + s * (0.15f + d * 0.23f), by + bh * 0.5f}, fmaxf(1.0f, bh * 0.15f),
+                        Color{250, 240, 230, 200});
+        }
+        float flap = sinf(static_cast<float>(GetTime()) * 9.0f + enemy.id) * 3.0f;
+        Vector2 knot{rect.x + s + 1, by + bh * 0.5f};
+        DrawTriangle(knot, {knot.x + bh * 1.6f, knot.y - bh * 0.6f + flap}, {knot.x + bh * 1.4f, knot.y + flap * 0.3f},
+                     cloth);
+        DrawTriangle(knot, {knot.x + bh * 1.3f, knot.y + flap * 0.5f}, {knot.x + bh * 1.5f, knot.y + bh * 0.8f + flap},
+                     cloth);
+        DrawTriangle(knot, {knot.x + bh * 1.4f, knot.y + flap * 0.3f}, {knot.x + bh * 1.6f, knot.y - bh * 0.6f + flap},
+                     cloth);
+        DrawTriangle(knot, {knot.x + bh * 1.5f, knot.y + bh * 0.8f + flap}, {knot.x + bh * 1.3f, knot.y + flap * 0.5f},
+                     cloth);
+    }
+
+    if (enemy.slowTimer > 0.0f && !enemy.IsBoss()) {
+        // Glue drips along the bottom edge.
+        const Color glue{240, 235, 200, 200};
+        DrawRectangleRec({rect.x, rect.y + s - 4, s, 4}, glue);
+        DrawCircleV({rect.x + s * 0.25f, rect.y + s + 1}, 3.0f, glue);
+        DrawCircleV({rect.x + s * 0.7f, rect.y + s + 2}, 2.5f, glue);
+    }
+
+    if (enemy.IsMarked()) {
+        // Highlighter stripe across the middle.
+        DrawRectangleRec({rect.x - 3, enemy.pos.y - s * 0.18f, s + 6, s * 0.36f}, Color{240, 250, 60, 120});
     }
 
     int fs = FitFontSize(def.label, static_cast<int>(s * 0.4f), s - 6);
@@ -489,6 +690,47 @@ void DrawRerollPickup(Vector2 pos, float time) {
     DrawTextCentered("RE-ROLL", {c.x, c.y - 26}, 10, Color{90, 220, 230, 255});
 }
 
+void DrawMagnetPickup(Vector2 pos, float time) {
+    // Red horseshoe magnet with silver tips and a pulsing glow.
+    float bob = sinf(time * 3.0f + pos.x * 0.03f) * 2.0f;
+    Vector2 c{pos.x, pos.y + bob};
+    float pulse = 0.5f + 0.5f * sinf(time * 6.0f);
+    DrawCircleV(c, 20.0f, Color{255, 80, 80, static_cast<unsigned char>(40 + 50 * pulse)});
+    const Color red{220, 40, 50, 255};
+    DrawRing({c.x, c.y + 2}, 6.0f, 12.0f, 0.0f, 180.0f, 16, red);  // the U bend (bottom half)
+    DrawRectangleRec({c.x - 12, c.y - 10, 6, 12}, red);
+    DrawRectangleRec({c.x + 6, c.y - 10, 6, 12}, red);
+    DrawRectangleRec({c.x - 12, c.y - 14, 6, 5}, Color{225, 230, 240, 255});
+    DrawRectangleRec({c.x + 6, c.y - 14, 6, 5}, Color{225, 230, 240, 255});
+    DrawTextCentered("MAGNET", {c.x, c.y - 26}, 10, Color{255, 120, 120, 255});
+}
+
+void DrawMagnetField(Vector2 center, float frac, float time) {
+    // Rings sliding inward toward the player.
+    for (int i = 0; i < 3; ++i) {
+        float phase = fmodf(time * 0.9f + i / 3.0f, 1.0f);
+        float r = 40.0f + (1.0f - phase) * 260.0f;
+        unsigned char a = static_cast<unsigned char>(110 * phase * fminf(1.0f, frac * 3.0f));
+        DrawRing(center, r - 3.0f, r, 0.0f, 360.0f, 48, Color{255, 90, 90, a});
+    }
+}
+
+void DrawGluePuddle(Vector2 pos, float radius, float lifeFrac) {
+    float fade = fminf(1.0f, lifeFrac * 4.0f);  // fades out over its last quarter
+    unsigned char a = static_cast<unsigned char>(170 * fade);
+    DrawCircleV(pos, radius, Color{235, 228, 185, a});
+    DrawCircleV({pos.x - radius * 0.3f, pos.y - radius * 0.25f}, radius * 0.35f,
+                Color{255, 252, 235, static_cast<unsigned char>(a * 0.7f)});
+    DrawCircleLinesV(pos, radius, Color{190, 175, 120, a});
+    DrawCircleV({pos.x + radius * 0.45f, pos.y + radius * 0.2f}, radius * 0.18f, Color{235, 228, 185, a});
+}
+
+void DrawHighlightStroke(Vector2 from, Vector2 to, float lifeFrac) {
+    unsigned char a = static_cast<unsigned char>(200 * lifeFrac);
+    DrawLineEx(from, to, 9.0f, Color{240, 250, 60, static_cast<unsigned char>(a * 0.5f)});
+    DrawLineEx(from, to, 3.0f, Color{250, 255, 150, a});
+}
+
 void DrawBomb(Vector2 pos, float fuseFrac) {
     // A pencil falling point-first: shadow grows as it nears the ground.
     float shadow = 4.0f + 10.0f * (1.0f - fuseFrac);
@@ -580,12 +822,16 @@ void DrawDamageNumber(const DamageNumber& number) {
     const float life = number.time / DamageNumber::kDuration;
     const float alpha = life < 0.6f ? 1.0f : 1.0f - (life - 0.6f) / 0.4f;
     const bool big = number.amount >= 40.0f;
-    // Pop in slightly larger, then settle.
-    int fontSize = (big ? 24 : 18) + (life < 0.15f ? 4 : 0);
+    // Pop in slightly larger, then settle. Crits are bigger still.
+    int fontSize = (big ? 24 : 18) + (life < 0.15f ? 4 : 0) + (number.crit ? 6 : 0);
     char buf[16];
     if (number.amount < 1.0f) std::snprintf(buf, sizeof(buf), "%.1f", number.amount);
     else std::snprintf(buf, sizeof(buf), "%d", static_cast<int>(number.amount + 0.5f));
     Color color = big ? Color{255, 210, 70, 255} : Color{255, 255, 255, 255};
+    if (number.crit) {
+        color = Color{255, 130, 40, 255};
+        std::snprintf(buf, sizeof(buf), "%d!", static_cast<int>(number.amount + 0.5f));
+    }
     Vector2 p = number.pos;
     DrawTextCentered(buf, {p.x + 1.5f, p.y + 1.5f}, fontSize, ColorAlpha(Color{20, 15, 25, 255}, alpha * 0.8f));
     DrawTextCentered(buf, p, fontSize, ColorAlpha(color, alpha));

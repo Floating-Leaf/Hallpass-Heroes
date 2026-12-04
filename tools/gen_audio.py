@@ -313,6 +313,138 @@ def music():
     return out
 
 
+# ---------------------------------------------------------------------------
+# Music: "Swamp Stomp", an original 30-second swampy rock loop for the secret
+# stage. A slow 12-bar shuffle in E (96 BPM) in the spirit of late-60s
+# swamp rock: fuzzy riff guitar, tremolo organ, thumping bass and stomping
+# drums. Composed here note by note; it quotes no existing song.
+# ---------------------------------------------------------------------------
+
+SWAMP_BPM = 96
+SWAMP_BEAT = 60.0 / SWAMP_BPM
+SWAMP_BARS = 12
+SWAMP_LEN = int(SWAMP_BARS * 4 * SWAMP_BEAT * RATE)
+
+# 12-bar progression, as semitone offsets from E.
+SWAMP_ROOTS = [0, 0, 0, 0, 5, 5, 0, 0, 7, 5, 0, 7]
+
+# Riff per bar on swung eighths, in semitones above the bar's root (None = rest).
+SWAMP_RIFFS = [
+    [0, None, 0, 3, 5, None, 3, 0],
+    [0, None, 0, 3, 6, 5, 3, None],
+]
+
+# Little pentatonic licks that answer the riff at the end of each 4-bar line.
+SWAMP_LICKS = {
+    3: [(12, 0.0, 0.5), (15, 0.5, 0.5), (12, 1.0, 0.5), (10, 1.5, 1.0)],
+    7: [(15, 0.0, 0.5), (17, 0.5, 0.5), (15, 1.0, 0.5), (12, 1.5, 1.0)],
+    11: [(19, 0.0, 0.5), (17, 0.5, 0.5), (15, 1.0, 0.5), (14, 1.5, 0.5), (12, 2.0, 1.0)],
+}
+
+
+def swing_time(bar, eighth):
+    """Start time of eighth note `eighth` (0..7) in `bar`, with a shuffle feel."""
+    beat, off = divmod(eighth, 2)
+    return (bar * 4 + beat + (2.0 / 3.0 if off else 0.0)) * SWAMP_BEAT
+
+
+def fuzz(x, drive=3.0):
+    return math.tanh(x * drive) / math.tanh(drive)
+
+
+def saw(phase):
+    return 2.0 * (phase % 1.0) - 1.0
+
+
+def swamp_music():
+    out = [0.0] * SWAMP_LEN
+
+    def add(samples, start_sec):
+        start = int(start_sec * RATE)
+        for i, v in enumerate(samples):
+            out[(start + i) % SWAMP_LEN] += v  # wrap so tails loop seamlessly
+
+    base = 40  # E2
+
+    # Riff guitar: two slightly detuned saws through a fuzz, then softened.
+    for bar, root in enumerate(SWAMP_ROOTS):
+        riff = SWAMP_RIFFS[1 if bar % 4 == 1 else 0]
+        for k, iv in enumerate(riff):
+            if iv is None:
+                continue
+            f = midi_hz(base + root + iv)
+            dur = SWAMP_BEAT * 0.42
+            s = []
+            for j in range(int((dur + 0.05) * RATE)):
+                t = j / RATE
+                raw = saw(f * t) + saw(f * 1.006 * t) * 0.8 + square(f * 0.5 * t) * 0.3
+                s.append(fuzz(raw * 0.6) * env_adsr(t, dur, a=0.004, d=0.06, s=0.7, r=0.05) * 0.12)
+            add(lowpass(s, 0.35), swing_time(bar, k))
+
+    # Licks: brighter lead with a little bend up into each note.
+    for bar, lick in SWAMP_LICKS.items():
+        root = SWAMP_ROOTS[bar]
+        for iv, beat_off, beats in lick:
+            f = midi_hz(base + 24 + root + iv)
+            dur = beats * SWAMP_BEAT * 0.9
+            s, phase = [], 0.0
+            for j in range(int((dur + 0.08) * RATE)):
+                t = j / RATE
+                bend = 2 ** (-0.6 / 12 * max(0.0, 1.0 - t / 0.06))  # slide up a quarter step
+                vib = 1 + 0.008 * math.sin(2 * math.pi * 5.0 * t) * min(1.0, t / 0.2)
+                phase += f * bend * vib / RATE
+                s.append(fuzz(saw(phase) * 0.8, 2.0) * env_adsr(t, dur, a=0.01, d=0.1, s=0.75, r=0.08) * 0.09)
+            add(lowpass(s, 0.45), (bar * 4 + 2 + beat_off) * SWAMP_BEAT)
+
+    # Organ: sustained power chords with a slow tremolo, very soft underneath.
+    for bar, root in enumerate(SWAMP_ROOTS):
+        notes = [base + 12 + root, base + 19 + root, base + 24 + root]
+        dur = 4 * SWAMP_BEAT * 0.98
+        s = [0.0] * int((dur + 0.1) * RATE)
+        for n in notes:
+            f = midi_hz(n)
+            for j in range(len(s)):
+                t = j / RATE
+                s[j] += (math.sin(2 * math.pi * f * t) + 0.4 * math.sin(2 * math.pi * 2 * f * t)) * 0.022
+        for j in range(len(s)):
+            t = j / RATE
+            trem = 0.65 + 0.35 * math.sin(2 * math.pi * 5.5 * t)
+            s[j] *= trem * env_adsr(t, dur, a=0.05, d=0.2, s=0.9, r=0.1)
+        add(s, bar * 4 * SWAMP_BEAT)
+
+    # Bass: root and fifth on a shuffled pulse.
+    for bar, root in enumerate(SWAMP_ROOTS):
+        for k, iv in enumerate([0, None, 0, 7, 0, None, 10, 7]):
+            if iv is None:
+                continue
+            f = midi_hz(base - 12 + root + iv)
+            dur = SWAMP_BEAT * 0.38
+            s = [(triangle(f * (j / RATE)) * 0.8 + math.sin(2 * math.pi * f * j / RATE) * 0.4)
+                 * env_adsr(j / RATE, dur, a=0.003, d=0.05, s=0.8, r=0.04) * 0.3
+                 for j in range(int((dur + 0.04) * RATE))]
+            add(s, swing_time(bar, k))
+
+    # Drums: stomping kick (1, 3 and the shuffle before 3), fat snare on 2 and 4,
+    # tambourine on the swung eighths.
+    kick = sweep_tone(0.16, 120, 40, lambda p: math.sin(2 * math.pi * p), vol=0.6, decay=18)
+    snare = mix(lowpass(noise(0.2, vol=0.33, decay=16), 0.55),
+                sweep_tone(0.08, 220, 160, triangle, vol=0.22, decay=30))
+    for bar in range(SWAMP_BARS):
+        add(kick, swing_time(bar, 0))
+        add(kick, swing_time(bar, 3))
+        add(kick, swing_time(bar, 4))
+        add(snare, swing_time(bar, 2))
+        add(snare, swing_time(bar, 6))
+        if bar % 4 == 3:  # turnaround fill
+            add(snare, swing_time(bar, 7))
+        for e in range(8):
+            tam = noise(0.06, vol=0.07 if e % 2 else 0.1, decay=60)
+            tam = [h - l for h, l in zip(tam, lowpass(tam, 0.25))]  # crude high-pass: jingly
+            add(tam, swing_time(bar, e))
+
+    return out
+
+
 def main():
     sfx = {
         "shoot": sfx_shoot,
@@ -327,6 +459,7 @@ def main():
     for name, fn in sfx.items():
         write_wav(os.path.join(ROOT, "sfx", name + ".wav"), fn())
     write_wav(os.path.join(ROOT, "music", "hallway_hustle.wav"), music())
+    write_wav(os.path.join(ROOT, "music", "swamp_stomp.wav"), swamp_music())
 
 
 if __name__ == "__main__":

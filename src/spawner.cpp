@@ -92,7 +92,8 @@ void Spawner::SpawnWave(Game& game) {
 void Spawner::Update(Game& game, float dt) {
     if (!bossSpawned_ && game.runTime >= kBossTime) {
         bossSpawned_ = true;
-        game.SpawnEnemy(EnemyType::FinalExam, PickSpawnPoint(game.player.pos));
+        // Operation Homework swaps the boss for its jungle version.
+        game.SpawnEnemy(game.InJungle() ? EnemyType::JungleOps : EnemyType::FinalExam, PickSpawnPoint(game.player.pos));
     }
 
     if (game.runTime >= nextEliteTime_) {

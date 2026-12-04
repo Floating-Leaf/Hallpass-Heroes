@@ -24,10 +24,17 @@ void Game::Reset() {
     enemyBullets.clear();
     xpStars.clear();
     chests.clear();
-    rerollPickups.clear();
+    specialPickups.clear();
     skipsLeft = kSkipsPerRun;
     skipsUsed = 0;
     rerolls = 0;
+    rerollsDropped = 0;
+    magnetsDropped = 0;
+    magnetTimer = 0.0f;
+    stage = Stage::Classroom;
+    secretTransition = 0.0f;
+    secretBannerTimer = 0.0f;
+    audio::SetTrack(audio::Track::Hallway);
     pendingEnemies_.clear();
     bossDefeated = false;
     weapons.clear();
@@ -171,7 +178,8 @@ void Game::UpdateRunOver() {
 void Game::EndRun(bool won) {
     UnlockAchievement(AchievementId::FirstDay);
     if (!won) return;
-    UnlockAchievement(AchievementId::HonorRoll);
+    UnlockAchievement(AchievementId::HonorRoll);  // Jungle Ops is still The Final Exam
+    if (InJungle()) UnlockAchievement(AchievementId::JungleGraduate);
     if (PassiveLevel(PassiveId::Detention) > 0) UnlockAchievement(AchievementId::DetentionSurvivor);
     if (skipsUsed == 0) UnlockAchievement(AchievementId::PerfectAttendance);
 }
@@ -198,8 +206,26 @@ void Game::UpdateFeedback(float dt) {
 }
 
 void Game::UpdatePlaying(float dt) {
+    // Operation Homework transition: the world holds still while the screen
+    // fades to the jungle and back.
+    if (secretTransition > 0.0f) {
+        const float half = kSecretTransitionDuration * 0.5f;
+        const bool beforeMidpoint = secretTransition > half;
+        secretTransition -= dt;
+        if (beforeMidpoint && secretTransition <= half) EnterJungle();
+        if (secretTransition <= 0.0f) {
+            secretTransition = 0.0f;
+            secretBannerTimer = kSecretBannerDuration;
+        }
+        UpdateFeedback(dt);
+        camera.offset = Vector2Add({cfg::kScreenWidth * 0.5f, cfg::kScreenHeight * 0.5f}, shakeOffset);
+        return;
+    }
+
     runTime += dt;
     if (banner.timer > 0.0f) banner.timer -= dt;
+    if (secretBannerTimer > 0.0f) secretBannerTimer -= dt;
+    if (magnetTimer > 0.0f) magnetTimer -= dt;
 
     ApplyPassiveStats();
     player.Update(dt);
@@ -217,7 +243,7 @@ void Game::UpdatePlaying(float dt) {
     int xp = UpdateXpStars(*this, dt);
     if (xp > 0) pendingLevelUps += player.AddXp(xp);
     pendingLevelUps += UpdateChests(*this);  // chests give a free level-up
-    rerolls += UpdateRerollPickups(*this, dt);
+    UpdateSpecialPickups(*this, dt);
 
     // Getting hurt: shake, red flash and an "oof" every few points of damage.
     const float lost = hpBefore - player.hp;
@@ -275,11 +301,14 @@ float Game::DamageMultiplier() const {
     return mult * (1.0f + kExtraCreditDamage * extraCredit);
 }
 
+float Game::CritChance() const { return 0.05f * PassiveLevel(PassiveId::Calculator); }
+
 float Game::AttackSpeedMultiplier() const { return 1.0f + 0.1f * PassiveLevel(PassiveId::Sharpener); }
 
 float Game::SpawnRateMultiplier() const {
     int detention = PassiveLevel(PassiveId::Detention);
-    return detention > 0 ? 1.5f + 0.1f * (detention - 1) : 1.0f;
+    float mult = detention > 0 ? 1.5f + 0.1f * (detention - 1) : 1.0f;
+    return InJungle() ? mult * kJungleSpawnMultiplier : mult;
 }
 
 int Game::SlotCount() const { return kBaseItemSlots + (PassiveLevel(PassiveId::Backpack) > 0 ? 1 : 0); }
@@ -424,6 +453,31 @@ void Game::FormCombo(const Recipe& recipe) {
     audio::Play(audio::Sfx::Combo);
     AddShake(0.45f);
     UnlockAchievement(AchievementForWeapon(recipe.result));
+    if (GetWeaponTier(recipe.result) == ItemTier::Ultimate) CheckSecretStage();
+}
+
+// ---------------------------------------------------------------------------
+// Secret stage: Operation Homework
+// ---------------------------------------------------------------------------
+
+void Game::CheckSecretStage() {
+    if (InJungle() || SecretTransitionActive()) return;
+    // Only counts if all three ultimates are formed before the boss shows up.
+    if (spawner.BossSpawned() || runTime >= cfg::kBossSpawnTime) return;
+    if (!HasWeapon(WeaponId::DevilDog) || !HasWeapon(WeaponId::AirCav) || !HasWeapon(WeaponId::Expelled)) return;
+    secretTransition = kSecretTransitionDuration;  // plays as soon as the level-up screen closes
+    UnlockAchievement(AchievementId::OperationHomework);
+}
+
+void Game::EnterJungle() {
+    stage = Stage::Jungle;
+    audio::SetTrack(audio::Track::Jungle);
+    audio::Play(audio::Sfx::Combo);
+    AddShake(0.6f);
+    // The homework gears up: everything already on the field gets a bandana,
+    // and the paper in the air is cleared so the stage starts fair.
+    for (Enemy& e : enemies) GiveBandana(e);
+    enemyBullets.clear();
 }
 
 void Game::PickChoice(int index) {
@@ -515,10 +569,19 @@ std::vector<Enemy*> Game::FindNearestEnemies(Vector2 from, float maxRange, int m
 
 bool Game::DamageEnemy(Enemy& enemy, float damage, Vector2 knockDir, float knockForce) {
     if (!enemy.alive) return false;
+    bool crit = false;
+    if (damage > 0.0f) {
+        if (enemy.IsMarked()) damage *= 1.0f + enemy.markBonus;  // Highlighter
+        const float critChance = CritChance();
+        if (critChance > 0.0f && util::RandFloat(0.0f, 1.0f) < critChance) {  // Calculator
+            damage *= kCritMultiplier;
+            crit = true;
+        }
+    }
     enemy.hp -= damage;
     enemy.hitFlash = 0.1f;
     if (damage > 0.0f) {
-        AddDamageNumber(damageNumbers, {enemy.pos.x, enemy.pos.y - enemy.Radius()}, damage);
+        AddDamageNumber(damageNumbers, {enemy.pos.x, enemy.pos.y - enemy.Radius()}, damage, crit);
         audio::Play(audio::Sfx::Hit);
     }
     float force = knockForce * (1.0f - enemy.knockbackResist);
@@ -548,10 +611,14 @@ const Enemy* Game::FindBoss() const {
 }
 
 void Game::SpawnEnemy(EnemyType type, Vector2 pos, bool detentionSpawn) {
-    const bool important = type == EnemyType::GroupProject || type == EnemyType::FinalExam;
+    const bool important =
+        type == EnemyType::GroupProject || type == EnemyType::FinalExam || type == EnemyType::JungleOps;
     if (!important && enemies.size() + pendingEnemies_.size() >= static_cast<size_t>(cfg::kMaxEnemies)) return;
-    pendingEnemies_.push_back(MakeEnemy(type, pos, Spawner::HpMultiplier(runTime), spawner.NextId()));
+    float hpMult = Spawner::HpMultiplier(runTime);
+    if (InJungle()) hpMult *= kJungleHpMultiplier;
+    pendingEnemies_.push_back(MakeEnemy(type, pos, hpMult, spawner.NextId()));
     pendingEnemies_.back().detentionSpawn = detentionSpawn;
+    if (InJungle()) GiveBandana(pendingEnemies_.back());
 }
 
 bool Game::DetentionBonusActive() const {
@@ -616,26 +683,61 @@ void Game::OnEnemyKilled(Enemy& enemy) {
             chests.push_back(Chest{enemy.pos, true});
             break;
         case EnemyType::FinalExam:
+        case EnemyType::JungleOps:
             bossDefeated = true;
             break;
         default:
             break;
     }
 
-    // Rare re-roll token, much likelier from elites.
-    if (!enemy.IsBoss()) {
-        float chance = enemy.IsElite() ? kRerollEliteChance : kRerollDropChance;
-        if (util::RandFloat(0.0f, 1.0f) < chance) {
-            RerollPickup r;
-            r.pos = Vector2Add(enemy.pos, {util::RandFloat(-12.0f, 12.0f), util::RandFloat(-12.0f, 12.0f)});
-            rerollPickups.push_back(r);
-        }
-    }
+    TryDropSpecials(enemy);
 
     int xp = enemy.xpValue;
     // Principal's Yardstick: the extra kids Detention brings in are worth more.
     if (xp > 0 && enemy.detentionSpawn && DetentionBonusActive()) xp = xp * 2 + 1;
     if (xp > 0) DropXpStar(xpStars, enemy.pos, xp);
+}
+
+void Game::TryDropSpecials(const Enemy& enemy) {
+    if (enemy.IsBoss()) return;
+    // Past the third drop of a kind, each extra one quarters the odds of the next.
+    auto falloff = [](int dropped) {
+        constexpr int kFreeDrops = 3;
+        if (dropped < kFreeDrops) return 1.0f;
+        return 1.0f / static_cast<float>(1 << (2 * std::min(dropped - kFreeDrops + 1, 6)));
+    };
+    auto drop = [&](SpecialKind kind) {
+        SpecialPickup p;
+        p.kind = kind;
+        p.pos = Vector2Add(enemy.pos, {util::RandFloat(-12.0f, 12.0f), util::RandFloat(-12.0f, 12.0f)});
+        specialPickups.push_back(p);
+    };
+    const bool elite = enemy.IsElite();
+    float reroll = (elite ? kRerollEliteChance : kRerollDropChance) * falloff(rerollsDropped);
+    if (util::RandFloat(0.0f, 1.0f) < reroll) {
+        drop(SpecialKind::Reroll);
+        ++rerollsDropped;
+        return;  // never both from one kill
+    }
+    float magnet = (elite ? kMagnetEliteChance : kMagnetDropChance) * falloff(magnetsDropped);
+    if (util::RandFloat(0.0f, 1.0f) < magnet) {
+        drop(SpecialKind::Magnet);
+        ++magnetsDropped;
+    }
+}
+
+void Game::CollectSpecial(SpecialKind kind) {
+    switch (kind) {
+        case SpecialKind::Reroll:
+            ++rerolls;
+            audio::Play(audio::Sfx::MenuSelect);
+            break;
+        case SpecialKind::Magnet:
+            magnetTimer = kMagnetDuration;
+            audio::Play(audio::Sfx::LevelUp);
+            AddShake(0.15f);
+            break;
+    }
 }
 
 void Game::RemoveDead() {
@@ -651,7 +753,8 @@ void Game::RemoveDead() {
 
 void Game::Draw() const {
     BeginDrawing();
-    ClearBackground(render::kOutOfBoundsColor);
+    const bool jungleBackdrop = InJungle() && state != GameState::MainMenu && state != GameState::Achievements;
+    ClearBackground(jungleBackdrop ? render::kJungleOutOfBoundsColor : render::kOutOfBoundsColor);
 
     if (state == GameState::MainMenu) {
         menu::DrawMainMenu(*this);
@@ -667,10 +770,14 @@ void Game::Draw() const {
 
 void Game::DrawRun() const {
     BeginMode2D(camera);
-    render::DrawFloor(camera);
+    if (InJungle()) render::DrawJungleFloor(camera);
+    else render::DrawFloor(camera);
     for (const XpStar& s : xpStars) render::DrawXpStar(s.pos, s.value, runTime);
     for (const Chest& c : chests) render::DrawChest(c.pos, runTime);
-    for (const RerollPickup& r : rerollPickups) render::DrawRerollPickup(r.pos, runTime);
+    for (const SpecialPickup& r : specialPickups) {
+        if (r.kind == SpecialKind::Magnet) render::DrawMagnetPickup(r.pos, runTime);
+        else render::DrawRerollPickup(r.pos, runTime);
+    }
     const bool detentionMarks = DetentionBonusActive();
     for (const auto& weapon : weapons) weapon->DrawUnder(*this);
     for (const Enemy& e : enemies) {
@@ -682,6 +789,7 @@ void Game::DrawRun() const {
     for (const auto& weapon : weapons) weapon->Draw(*this);
     for (const Projectile& p : projectiles) render::DrawProjectile(p);
     for (const VisualEffect& fx : effects) render::DrawEffect(fx);
+    if (magnetTimer > 0.0f) render::DrawMagnetField(player.pos, magnetTimer / kMagnetDuration, runTime);
     render::DrawPlayer(player);
     for (const EnemyBullet& b : enemyBullets) render::DrawEnemyBullet(b);
     for (const DamageNumber& n : damageNumbers) render::DrawDamageNumber(n);
@@ -690,7 +798,11 @@ void Game::DrawRun() const {
     ui::DrawHurtFlash(*this);
     ui::DrawHud(*this);
     ui::DrawOffscreenMarkers(*this);
-    if (state == GameState::Playing || state == GameState::Paused) ui::DrawComboBanner(*this);
+    if ((state == GameState::Playing || state == GameState::Paused) && !SecretTransitionActive()) {
+        ui::DrawComboBanner(*this);
+        ui::DrawSecretBanner(*this);
+    }
+    ui::DrawSecretTransition(*this);
     if (state == GameState::LevelUp) ui::DrawLevelUp(*this);
     if (state == GameState::Paused) menu::DrawPause(*this);
     if (state == GameState::GameOver) menu::DrawGameOver(*this);

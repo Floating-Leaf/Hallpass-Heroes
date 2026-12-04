@@ -39,6 +39,18 @@ const ItemInfo kWeaponInfo[] = {
      {"", "+damage, +1 blade", "+damage, spin faster", "+damage, bigger orbit", "+damage, +1 blade"},
      {220, 90, 110, 255},
      false, nullptr, "Never run with these. Especially not in the hallway."},
+    {"Glue Stick",
+     "Drops sticky puddles that slow enemies and wear them down.",
+     {"", "+damage, bigger puddles", "+damage, +1 puddle", "+damage, stickier and longer lasting",
+      "+damage, +1 puddle"},
+     {235, 225, 160, 255},
+     false, nullptr, "Holds any project together. Every top student keeps one handy."},
+    {"Highlighter",
+     "Marks nearby enemies. Marked enemies take +25% damage from everything.",
+     {"", "+damage, +1 mark", "+damage, marked enemies take +10% more", "+damage, marks faster and farther",
+      "+damage, +2 marks"},
+     {240, 250, 90, 255},
+     false, nullptr, "Makes the important stuff impossible to miss. A study essential."},
     // --- Combos ---
     {"Hellhound",
      "Dogs breathe fire: flamethrower bites that torch enemies and leave burning trails.",
@@ -107,6 +119,11 @@ const ItemInfo kPassiveInfo[] = {
       "+10% damage, +10% spawns"},
      {200, 60, 200, 255},
      true, nullptr, "The principal is waiting, ruler in hand."},
+    {"Calculator",
+     "5% chance for any hit to crit for double damage.",
+     {"", "+5% crit chance", "+5% crit chance", "+5% crit chance", "+5% crit chance"},
+     {150, 160, 180, 255},
+     false, nullptr, "Shows its work and never gets the wrong answer. Approved for every test."},
 };
 static_assert(sizeof(kPassiveInfo) / sizeof(kPassiveInfo[0]) == kPassiveCount, "Every passive needs ItemInfo");
 

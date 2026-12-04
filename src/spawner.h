@@ -1,5 +1,6 @@
 #pragma once
 
+#include "config.h"
 #include "enemy.h"
 #include "raylib.h"
 
@@ -9,10 +10,11 @@ class Game;
 // Difficulty steps up every minute (spawn rate, wave size, enemy HP) and new
 // enemy types unlock over time:
 //   0:00 Worksheet, 1:00 Pop Quiz, 3:00 Essay, 5:00 Textbook,
-//   Group Project every 2 min from 4:00, The Final Exam (boss) at 10:00.
+//   Group Project every 2 min from 4:00, The Final Exam (boss) at cfg::kBossSpawnTime.
+// In the secret stage the boss is The Final Exam: Jungle Ops instead.
 class Spawner {
 public:
-    static constexpr float kBossTime = 600.0f;
+    static constexpr float kBossTime = cfg::kBossSpawnTime;
     static constexpr float kFirstEliteTime = 240.0f;
     static constexpr float kEliteInterval = 120.0f;
 

@@ -12,8 +12,11 @@
 namespace render {
 
 inline constexpr Color kOutOfBoundsColor{38, 34, 44, 255};
+inline constexpr Color kJungleOutOfBoundsColor{18, 38, 22, 255};
 
 void DrawFloor(const Camera2D& camera);
+// Secret stage map: grass, mud, ferns and palm-like trees.
+void DrawJungleFloor(const Camera2D& camera);
 void DrawPlayer(const Player& player);
 // `detentionMark` tags Detention's extra spawns (worth bonus XP with Principal's Yardstick).
 void DrawEnemy(const Enemy& enemy, bool detentionMark = false);
@@ -22,6 +25,9 @@ void DrawProjectile(const Projectile& projectile);
 void DrawXpStar(Vector2 pos, int value, float time);
 void DrawChest(Vector2 pos, float time);
 void DrawRerollPickup(Vector2 pos, float time);
+void DrawMagnetPickup(Vector2 pos, float time);
+// Pull field around the player while a magnet is active (frac goes 1 -> 0).
+void DrawMagnetField(Vector2 center, float frac, float time);
 void DrawEnemyBullet(const EnemyBullet& bullet);
 void DrawDamageNumber(const DamageNumber& number);
 
@@ -42,6 +48,10 @@ void DrawFlameAura(Vector2 center, float radius, float time);
 // progress goes 0 -> 1 over the swing.
 void DrawRulerSwing(Vector2 center, Vector2 dir, float range, float arc, float progress);
 void DrawScissorBlade(Vector2 pos, float angle, float radius);
+// lifeFrac goes 1 -> 0 as the glue dries up.
+void DrawGluePuddle(Vector2 pos, float radius, float lifeFrac);
+// Highlighter swipe from the player to a newly marked enemy (lifeFrac 1 -> 0).
+void DrawHighlightStroke(Vector2 from, Vector2 to, float lifeFrac);
 
 // Filled star; points are generated so it works at any size.
 void DrawStar(Vector2 center, float outerRadius, float innerRadius, float rotation, Color color);

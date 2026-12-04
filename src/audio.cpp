@@ -35,14 +35,22 @@ std::array<SfxSlot, static_cast<int>(Sfx::Count)> gSfx = {{
     {"assets/sfx/menu_select.wav", 0.45f, 0.03f, 0.0f},
 }};
 
-constexpr const char* kMusicFile = "assets/music/hallway_hustle.wav";
-constexpr float kMusicVolume = 0.35f;
+struct MusicSlot {
+    const char* file;
+    float volume;
+    bool loaded = false;
+    Music stream{};
+};
+
+std::array<MusicSlot, static_cast<int>(Track::Count)> gTracks = {{
+    {"assets/music/hallway_hustle.wav", 0.35f},
+    {"assets/music/swamp_stomp.wav", 0.45f},
+}};
 
 bool gReady = false;
 bool gMuted = false;
-bool gMusicLoaded = false;
 bool gMusicPlaying = false;
-Music gMusic{};
+int gCurrent = static_cast<int>(Track::Hallway);  // track that is (or would be) playing
 
 }  // namespace
 
@@ -63,12 +71,13 @@ void Init() {
             SetSoundVolume(v, s.volume);
         }
     }
-    if (FileExists(kMusicFile)) {
-        gMusic = LoadMusicStream(kMusicFile);
-        gMusicLoaded = gMusic.frameCount > 0;
-        if (gMusicLoaded) {
-            gMusic.looping = true;
-            SetMusicVolume(gMusic, kMusicVolume);
+    for (MusicSlot& m : gTracks) {
+        if (!FileExists(m.file)) continue;
+        m.stream = LoadMusicStream(m.file);
+        m.loaded = m.stream.frameCount > 0;
+        if (m.loaded) {
+            m.stream.looping = true;
+            SetMusicVolume(m.stream, m.volume);
         }
     }
 }
@@ -81,14 +90,17 @@ void Shutdown() {
         UnloadSound(s.base);
         s.loaded = false;
     }
-    if (gMusicLoaded) UnloadMusicStream(gMusic);
-    gMusicLoaded = false;
+    for (MusicSlot& m : gTracks) {
+        if (m.loaded) UnloadMusicStream(m.stream);
+        m.loaded = false;
+    }
+    gMusicPlaying = false;
     CloseAudioDevice();
     gReady = false;
 }
 
 void Update() {
-    if (gMusicLoaded && gMusicPlaying) UpdateMusicStream(gMusic);
+    if (gMusicPlaying && gTracks[gCurrent].loaded) UpdateMusicStream(gTracks[gCurrent].stream);
 }
 
 void Play(Sfx sfx) {
@@ -105,10 +117,19 @@ void Play(Sfx sfx) {
 }
 
 void PlayMusic() {
-    if (!gMusicLoaded) return;
-    if (gMusicPlaying) return;
-    PlayMusicStream(gMusic);
+    if (gMusicPlaying || !gTracks[gCurrent].loaded) return;
+    PlayMusicStream(gTracks[gCurrent].stream);
     gMusicPlaying = true;
+}
+
+void SetTrack(Track track) {
+    const int next = static_cast<int>(track);
+    if (next == gCurrent) return;
+    if (!gTracks[next].loaded) return;  // missing file: keep whatever is playing
+    if (gMusicPlaying && gTracks[gCurrent].loaded) StopMusicStream(gTracks[gCurrent].stream);
+    gCurrent = next;
+    gMusicPlaying = false;
+    PlayMusic();
 }
 
 void ToggleMute() {

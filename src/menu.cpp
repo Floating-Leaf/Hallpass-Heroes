@@ -207,9 +207,24 @@ void DrawGameOver(const Game& game) {
 }
 
 void DrawVictory(const Game& game) {
-    ui::DimScreen(215);
-    DrawTitle("YOU PASSED THE FINAL EXAM!", 150.0f, 52, Color{120, 230, 120, 255});
-    render::DrawTextCentered("School's out. You survived the homework.", {kCx, 205.0f}, 26, kText);
+    if (game.InJungle()) {
+        // Special victory for beating Jungle Ops: deep green with gold medals.
+        DrawRectangle(0, 0, cfg::kScreenWidth, cfg::kScreenHeight, Color{12, 40, 20, 225});
+        const float t = static_cast<float>(GetTime());
+        for (int i = 0; i < 12; ++i) {
+            float x = 60.0f + i * 106.0f;
+            float y = 40.0f + 10.0f * sinf(t * 2.0f + i);
+            render::DrawStar({x, y}, 14.0f, 6.0f, t * 0.5f + i, Color{250, 210, 80, 200});
+        }
+        DrawTitle("MISSION ACCOMPLISHED", 120.0f, 60, Color{170, 230, 110, 255});
+        render::DrawTextCentered("You beat The Final Exam: Jungle Ops.", {kCx, 180.0f}, 28, Color{255, 215, 90, 255});
+        render::DrawTextCentered("Operation Homework is complete. Nobody will believe this at school.", {kCx, 216.0f},
+                                 22, kText);
+    } else {
+        ui::DimScreen(215);
+        DrawTitle("YOU PASSED THE FINAL EXAM!", 150.0f, 52, Color{120, 230, 120, 255});
+        render::DrawTextCentered("School's out. You survived the homework.", {kCx, 205.0f}, 26, kText);
+    }
     ui::DrawRunStats(game, 270.0f);
     const char* labels[kEndButtons] = {"Play Again", "Main Menu"};
     for (int i = 0; i < kEndButtons; ++i) ui::DrawButton(EndButton(i), labels[i], game.menuSelection == i);

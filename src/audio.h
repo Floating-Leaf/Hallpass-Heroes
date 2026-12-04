@@ -26,8 +26,17 @@ void Update();
 // swarm does not turn into noise.
 void Play(Sfx sfx);
 
+enum class Track {
+    Hallway,  // "Hallway Hustle": menus and the normal run
+    Jungle,   // "Swamp Stomp": the secret stage
+    Count
+};
+
 // Starts the background loop (keeps playing through menus and runs).
 void PlayMusic();
+// Switches the background loop. If the new track's file is missing, the
+// current one simply keeps playing.
+void SetTrack(Track track);
 
 void ToggleMute();
 bool IsMuted();

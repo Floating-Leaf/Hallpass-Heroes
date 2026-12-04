@@ -25,6 +25,9 @@ enum class GameState {
     Victory,
 };
 
+// Which map the run is on. The jungle is the secret stage (Operation Homework).
+enum class Stage { Classroom, Jungle };
+
 // Owns the whole run: player, enemies, projectiles, weapons and the camera.
 class Game {
 public:
@@ -73,10 +76,24 @@ public:
     // Principal's Yardstick (or Expelled) owned: Detention spawns drop bonus XP.
     bool DetentionBonusActive() const;
 
-    // Global modifiers from passives.
+    // Global modifiers from passives (and the secret stage).
     float DamageMultiplier() const;
     float AttackSpeedMultiplier() const;
     float SpawnRateMultiplier() const;
+    float CritChance() const;  // Calculator
+    static constexpr float kCritMultiplier = 2.0f;
+
+    // --- Secret stage: Operation Homework ---------------------------------------
+    bool InJungle() const { return stage == Stage::Jungle; }
+    // True while the "OPERATION HOMEWORK" transition plays (the world is frozen).
+    bool SecretTransitionActive() const { return secretTransition > 0.0f; }
+    Stage stage = Stage::Classroom;
+    float secretTransition = 0.0f;   // seconds left in the transition
+    float secretBannerTimer = 0.0f;  // mission briefing banner after the transition
+    static constexpr float kSecretTransitionDuration = 3.2f;
+    static constexpr float kSecretBannerDuration = 5.0f;
+    static constexpr float kJungleHpMultiplier = 1.6f;     // on top of the per-minute ramp
+    static constexpr float kJungleSpawnMultiplier = 1.4f;  // on top of everything else
 
     // --- Achievements / feedback ---------------------------------------------
     // Unlocks (and saves) an achievement; shows a toast the first time.
@@ -106,7 +123,7 @@ public:
     std::vector<EnemyBullet> enemyBullets;
     std::vector<XpStar> xpStars;
     std::vector<Chest> chests;
-    std::vector<RerollPickup> rerollPickups;
+    std::vector<SpecialPickup> specialPickups;
     std::vector<std::unique_ptr<Weapon>> weapons;
     std::array<int, kPassiveCount> passiveLevels{};  // 0 = not owned
     std::array<bool, kPassiveCount> passiveAbsorbed{};  // merged into a combo: keeps its effect, frees its slot
@@ -142,8 +159,21 @@ public:
     int skipsLeft = kSkipsPerRun;
     int skipsUsed = 0;
     int rerolls = 0;  // collected re-roll tokens
-    static constexpr float kRerollDropChance = 0.0012f;  // per regular kill
-    static constexpr float kRerollEliteChance = 0.25f;   // per Group Project kill
+
+    // Special drops. A run that reaches 10:00 kills roughly 3,000-7,000 enemies,
+    // so these work out to about 2-4 re-rolls and slightly fewer magnets per run.
+    // Past the third drop of a kind, each extra one quarters the odds of the next,
+    // so even a huge-kill run rarely finds more than 4.
+    static constexpr float kRerollDropChance = 0.0006f;  // per regular kill
+    static constexpr float kRerollEliteChance = 0.08f;   // per Group Project kill
+    static constexpr float kMagnetDropChance = 0.0004f;
+    static constexpr float kMagnetEliteChance = 0.05f;
+    int rerollsDropped = 0;
+    int magnetsDropped = 0;
+    float magnetTimer = 0.0f;  // > 0 while every star on the map flies to the player
+    static constexpr float kMagnetDuration = 5.0f;
+    // Applies a collected special drop.
+    void CollectSpecial(SpecialKind kind);
 
     float runTime = 0.0f;  // seconds survived
     int kills = 0;
@@ -171,5 +201,9 @@ private:
     void ApplyChoice(const LevelUpChoice& choice);
     void FormCombo(const Recipe& recipe);
     void OnEnemyKilled(Enemy& enemy);
+    void TryDropSpecials(const Enemy& enemy);
+    // Called whenever an ultimate forms: starts Operation Homework if all three are owned in time.
+    void CheckSecretStage();
+    void EnterJungle();  // midpoint of the transition: swap map, music, enemies
     void RemoveDead();
 };

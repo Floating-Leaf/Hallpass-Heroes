@@ -123,7 +123,8 @@ void DrawHud(const Game& game) {
         render::DrawTextCentered(GetEnemyDef(boss->type).name, {cfg::kScreenWidth * 0.5f, bar.y + 10}, 16, kText);
     } else if (!game.spawner.BossSpawned() && game.runTime >= Spawner::kBossTime - 20.0f) {
         int secs = static_cast<int>(Spawner::kBossTime - game.runTime) + 1;
-        std::snprintf(buf, sizeof(buf), "THE FINAL EXAM BEGINS IN %d", secs);
+        std::snprintf(buf, sizeof(buf), game.InJungle() ? "JUNGLE OPS BEGINS IN %d" : "THE FINAL EXAM BEGINS IN %d",
+                      secs);
         bool blink = static_cast<int>(game.runTime * 4.0f) % 2 == 0;
         render::DrawTextCentered(buf, {cfg::kScreenWidth * 0.5f, 80}, 28,
                                  blink ? Color{240, 60, 60, 255} : Color{255, 200, 80, 255});
@@ -140,6 +141,21 @@ void DrawHud(const Game& game) {
     w = MeasureText(buf, 18);
     DrawRectangle(cfg::kScreenWidth - w - 32, 58, w + 20, 26, kPanel);
     DrawText(buf, cfg::kScreenWidth - w - 22, 62, 18, game.rerolls > 0 ? kReroll : Color{150, 150, 165, 255});
+
+    // Magnet pull time left (under the re-roll counter).
+    int sideY = 90;
+    if (game.magnetTimer > 0.0f) {
+        Rectangle bar{static_cast<float>(cfg::kScreenWidth) - 172.0f, static_cast<float>(sideY), 156.0f, 20.0f};
+        DrawBar(bar, game.magnetTimer / Game::kMagnetDuration, Color{230, 70, 80, 255}, Color{60, 20, 25, 230});
+        DrawText("MAGNET", static_cast<int>(bar.x + 8), static_cast<int>(bar.y + 3), 14, kText);
+        sideY += 28;
+    }
+    if (game.InJungle()) {
+        const char* tag = "OPERATION HOMEWORK";
+        int tw = MeasureText(tag, 16);
+        DrawRectangle(cfg::kScreenWidth - tw - 32, sideY, tw + 20, 24, Color{30, 60, 30, 220});
+        DrawText(tag, cfg::kScreenWidth - tw - 22, sideY + 4, 16, Color{170, 230, 120, 255});
+    }
 
     // Item slots (bottom-left): weapons, combos and passives share them.
     int y = cfg::kScreenHeight - 36;
@@ -399,6 +415,59 @@ void DrawComboBanner(const Game& game) {
         render::DrawTextCentered(quote, {cx, box.y + 104}, FitFont(quote, 20, box.width - 40),
                                  ColorAlpha(Color{230, 230, 240, 255}, alpha));
     }
+}
+
+void DrawSecretTransition(const Game& game) {
+    if (!game.SecretTransitionActive()) return;
+    const float total = Game::kSecretTransitionDuration;
+    const float elapsed = total - game.secretTransition;
+    // Fade to jungle green, hold, fade back in on the new map.
+    float cover;
+    if (elapsed < total * 0.4f) cover = elapsed / (total * 0.4f);
+    else if (elapsed < total * 0.6f) cover = 1.0f;
+    else cover = 1.0f - (elapsed - total * 0.6f) / (total * 0.4f);
+    cover = fmaxf(0.0f, fminf(1.0f, cover));
+
+    DrawRectangle(0, 0, cfg::kScreenWidth, cfg::kScreenHeight, ColorAlpha(Color{14, 34, 18, 255}, cover));
+    // Foliage closing in from both sides.
+    const float cy = cfg::kScreenHeight * 0.5f;
+    for (int i = 0; i < 9; ++i) {
+        float y = i * (cfg::kScreenHeight / 8.0f);
+        float reach = cover * (cfg::kScreenWidth * 0.32f) + (i % 2) * 30.0f * cover;
+        Color leaf = (i % 2) ? Color{40, 110, 50, 255} : Color{60, 140, 60, 255};
+        DrawTriangle({0, y - 70}, {0, y + 70}, {reach, y}, leaf);
+        DrawTriangle({static_cast<float>(cfg::kScreenWidth), y - 70}, {cfg::kScreenWidth - reach, y},
+                     {static_cast<float>(cfg::kScreenWidth), y + 70}, leaf);
+    }
+
+    const float textA = fmaxf(0.0f, fminf(1.0f, (cover - 0.3f) / 0.5f));
+    const float cx = cfg::kScreenWidth * 0.5f;
+    const float pulse = 1.0f + 0.04f * sinf(static_cast<float>(GetTime()) * 8.0f);
+    render::DrawTextCentered("OPERATION HOMEWORK", {cx + 4, cy - 26 + 4}, static_cast<int>(72 * pulse),
+                             ColorAlpha(BLACK, textA * 0.6f));
+    render::DrawTextCentered("OPERATION HOMEWORK", {cx, cy - 26}, static_cast<int>(72 * pulse),
+                             ColorAlpha(Color{170, 230, 110, 255}, textA));
+    render::DrawTextCentered("SECRET STAGE UNLOCKED", {cx, cy + 40}, 28, ColorAlpha(Color{255, 215, 90, 255}, textA));
+}
+
+void DrawSecretBanner(const Game& game) {
+    const float t = game.secretBannerTimer;
+    if (t <= 0.0f) return;
+    const float elapsed = Game::kSecretBannerDuration - t;
+    float alpha = fminf(1.0f, fminf(elapsed / 0.3f, t / 0.6f));
+    const float cx = cfg::kScreenWidth * 0.5f;
+    Rectangle box{cx - 400, 112, 800, 120};
+    DrawRectangleRec(box, ColorAlpha(Color{16, 36, 20, 255}, 0.9f * alpha));
+    DrawRectangleRec({box.x, box.y, box.width, 6}, ColorAlpha(Color{120, 200, 80, 255}, alpha));
+    DrawRectangleLinesEx(box, 3.0f, ColorAlpha(Color{120, 200, 80, 255}, alpha));
+    render::DrawTextCentered("MISSION: SURVIVE THE JUNGLE", {cx, box.y + 30}, 32,
+                             ColorAlpha(Color{170, 230, 110, 255}, alpha));
+    render::DrawTextCentered("The homework is armed with paper and wearing bandanas.", {cx, box.y + 68}, 20,
+                             ColorAlpha(kText, alpha));
+    char buf[96];
+    std::string when = FormatTime(Spawner::kBossTime);
+    std::snprintf(buf, sizeof(buf), "The Final Exam: Jungle Ops arrives at %s.", when.c_str());
+    render::DrawTextCentered(buf, {cx, box.y + 96}, 20, ColorAlpha(Color{255, 200, 90, 255}, alpha));
 }
 
 void DrawRunStats(const Game& game, float top) {

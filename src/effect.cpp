@@ -11,12 +11,13 @@ void UpdateEffects(std::vector<VisualEffect>& effects, float dt) {
                   effects.end());
 }
 
-void AddDamageNumber(std::vector<DamageNumber>& numbers, Vector2 pos, float amount) {
+void AddDamageNumber(std::vector<DamageNumber>& numbers, Vector2 pos, float amount, bool crit) {
     constexpr size_t kMaxNumbers = 120;
     if (numbers.size() >= kMaxNumbers) numbers.erase(numbers.begin());
     DamageNumber n;
     n.pos = {pos.x + util::RandFloat(-10.0f, 10.0f), pos.y + util::RandFloat(-6.0f, 4.0f)};
     n.amount = amount;
+    n.crit = crit;
     numbers.push_back(n);
 }
 

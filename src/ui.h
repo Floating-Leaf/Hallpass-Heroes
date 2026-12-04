@@ -20,6 +20,10 @@ Rectangle LevelUpSkipRect();
 Rectangle LevelUpRerollRect();
 // "COMBO UNLOCKED" banner shown for a few seconds after a combo forms.
 void DrawComboBanner(const Game& game);
+// Full-screen "OPERATION HOMEWORK" fade into the jungle.
+void DrawSecretTransition(const Game& game);
+// Mission briefing banner once the jungle stage starts.
+void DrawSecretBanner(const Game& game);
 // Time, kills, level and owned items in a panel whose title line sits at `top`.
 void DrawRunStats(const Game& game, float top);
 // Darkens the whole screen.
