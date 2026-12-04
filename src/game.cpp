@@ -18,6 +18,10 @@ void Game::Reset() {
     enemyBullets.clear();
     xpStars.clear();
     chests.clear();
+    rerollPickups.clear();
+    skipsLeft = kSkipsPerRun;
+    skipsUsed = 0;
+    rerolls = 0;
     pendingEnemies_.clear();
     bossDefeated = false;
     weapons.clear();
@@ -85,6 +89,7 @@ void Game::UpdatePlaying(float dt) {
     int xp = UpdateXpStars(*this, dt);
     if (xp > 0) pendingLevelUps += player.AddXp(xp);
     pendingLevelUps += UpdateChests(*this);  // chests give a free level-up
+    rerolls += UpdateRerollPickups(*this, dt);
 
     camera.target = player.pos;
 
@@ -151,17 +156,9 @@ bool Game::RecipeDone(const Recipe& recipe) const {
 }
 
 bool Game::RecipeReady(const Recipe& recipe) const {
-    return !RecipeDone(recipe) && IngredientLevel(recipe.a) >= recipe.a.minLevel &&
-           IngredientLevel(recipe.b) >= recipe.b.minLevel;
-}
-
-bool Game::AnyComboReady() const {
-    int count = 0;
-    const Recipe* recipes = GetRecipes(&count);
-    for (int i = 0; i < count; ++i) {
-        if (RecipeReady(recipes[i])) return true;
-    }
-    return false;
+    // Both ingredients must be owned and fully maxed.
+    return !RecipeDone(recipe) && IngredientLevel(recipe.a) >= IngredientMaxLevel(recipe.a) &&
+           IngredientLevel(recipe.b) >= IngredientMaxLevel(recipe.b);
 }
 
 Weapon* Game::FindWeapon(WeaponId id) const {
@@ -283,6 +280,25 @@ void Game::FormCombo(const Recipe& recipe) {
 void Game::PickChoice(int index) {
     if (index < 0 || index >= static_cast<int>(choices.size())) return;
     ApplyChoice(choices[index]);
+    FinishLevelUp();
+}
+
+void Game::SkipLevelUp() {
+    if (!CanSkip()) return;
+    --skipsLeft;
+    ++skipsUsed;
+    FinishLevelUp();  // the lost level is the penalty
+}
+
+void Game::RerollChoices() {
+    if (!CanReroll()) return;
+    --rerolls;
+    GenerateChoices();
+    selectedChoice = 0;
+    levelUpInputDelay = 0.15f;
+}
+
+void Game::FinishLevelUp() {
     --pendingLevelUps;
     if (pendingLevelUps > 0) OpenLevelUp();
     else state = GameState::Playing;
@@ -303,6 +319,8 @@ void Game::UpdateLevelUp(float dt) {
         selectedChoice = (selectedChoice + 1) % count;
     }
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) picked = selectedChoice;
+    bool skip = IsKeyPressed(KEY_X);
+    bool reroll = IsKeyPressed(KEY_R);
     for (int i = 0; i < count && i < 3; ++i) {
         if (IsKeyPressed(KEY_ONE + i) || IsKeyPressed(KEY_KP_1 + i)) picked = i;
     }
@@ -313,8 +331,14 @@ void Game::UpdateLevelUp(float dt) {
         if (Vector2LengthSqr(GetMouseDelta()) > 0.0f) selectedChoice = i;
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) picked = i;
     }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        if (CheckCollisionPointRec(mouse, ui::LevelUpSkipRect())) skip = true;
+        if (CheckCollisionPointRec(mouse, ui::LevelUpRerollRect())) reroll = true;
+    }
 
     if (picked >= 0) PickChoice(picked);
+    else if (reroll && CanReroll()) RerollChoices();
+    else if (skip && CanSkip()) SkipLevelUp();
 }
 
 // ---------------------------------------------------------------------------
@@ -440,6 +464,16 @@ void Game::OnEnemyKilled(Enemy& enemy) {
             break;
     }
 
+    // Rare re-roll token, much likelier from elites.
+    if (!enemy.IsBoss()) {
+        float chance = enemy.IsElite() ? kRerollEliteChance : kRerollDropChance;
+        if (util::RandFloat(0.0f, 1.0f) < chance) {
+            RerollPickup r;
+            r.pos = Vector2Add(enemy.pos, {util::RandFloat(-12.0f, 12.0f), util::RandFloat(-12.0f, 12.0f)});
+            rerollPickups.push_back(r);
+        }
+    }
+
     int xp = enemy.xpValue;
     // Principal's Yardstick: the extra kids Detention brings in are worth more.
     if (xp > 0 && enemy.detentionSpawn && DetentionBonusActive()) xp = xp * 2 + 1;
@@ -465,6 +499,7 @@ void Game::Draw() const {
     render::DrawFloor(camera);
     for (const XpStar& s : xpStars) render::DrawXpStar(s.pos, s.value, runTime);
     for (const Chest& c : chests) render::DrawChest(c.pos, runTime);
+    for (const RerollPickup& r : rerollPickups) render::DrawRerollPickup(r.pos, runTime);
     const bool detentionMarks = DetentionBonusActive();
     for (const auto& weapon : weapons) weapon->DrawUnder(*this);
     for (const Enemy& e : enemies) {

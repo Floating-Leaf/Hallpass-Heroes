@@ -447,7 +447,7 @@ std::unique_ptr<Weapon> CreateWeapon(WeaponId id) {
         case WeaponId::RunningScissors: return std::make_unique<RunningScissorsWeapon>();
         case WeaponId::Yardstick: return std::make_unique<YardstickWeapon>();
         case WeaponId::DevilDog: return std::make_unique<DevilDogWeapon>();
-        case WeaponId::AirRaid: return std::make_unique<AirRaidWeapon>();
+        case WeaponId::AirCav: return std::make_unique<AirCavWeapon>();
         case WeaponId::Expelled: return std::make_unique<ExpelledWeapon>();
         case WeaponId::Count: break;
     }

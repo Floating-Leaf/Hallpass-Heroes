@@ -307,110 +307,142 @@ void YardstickWeapon::Draw(const Game& game) const {
 }
 
 // ---------------------------------------------------------------------------
-// Devil Dog Gone Wild
+// Devil Dog Gone Wild (fire team)
 // ---------------------------------------------------------------------------
 
-DevilDogWeapon::DevilDogWeapon() : Weapon(WeaponId::DevilDog) {}
+Vector2 DevilDogWeapon::FormationSlot(int i) const {
+    // Wedge: point dog in front, two wingmen behind and to the sides.
+    static const Vector2 kLocal[kDogs] = {{0.7f, 0.0f}, {-0.5f, -1.0f}, {-0.5f, 1.0f}};
+    Vector2 fwd = util::FromAngle(heading_);
+    Vector2 side{-fwd.y, fwd.x};
+    Vector2 off = Vector2Add(Vector2Scale(fwd, kLocal[i].x * kSpacing), Vector2Scale(side, kLocal[i].y * kSpacing));
+    return Vector2Add(anchor_, off);
+}
 
-void DevilDogWeapon::StartCharge(Game& game) {
+void DevilDogWeapon::MoveSquad(Game& game, float dt) {
     const Vector2 player = game.player.pos;
     Vector2 goal;
-    if (Vector2Distance(pos_, player) > 650.0f) {
-        goal = player;  // too far out: charge back through the player's area
+    float speed = kAdvanceSpeed;
+    if (Vector2Distance(anchor_, player) > kLeash) {
+        // Too far out: fall back on the player.
+        goal = player;
+        speed = kRegroupSpeed;
     } else {
-        // Charge at a random enemy near the player, preferring the crowd.
-        std::vector<Enemy*> near = game.FindNearestEnemies(player, 500.0f, 12);
+        std::vector<Enemy*> near = game.FindNearestEnemies(player, kLeash, 1);
         if (near.empty()) {
-            goal = Vector2Add(player, Vector2Scale(util::FromAngle(util::RandFloat(0.0f, 2.0f * PI)), 200.0f));
+            // Nothing to fight: hold a position just behind the player.
+            goal = Vector2Subtract(player, Vector2Scale(game.player.facing, 90.0f));
         } else {
-            goal = near[util::RandInt(0, static_cast<int>(near.size()) - 1)]->pos;
+            // Advance until the target is well inside flamethrower range.
+            Vector2 target = near[0]->pos;
+            Vector2 to = Vector2Subtract(target, anchor_);
+            float dist = Vector2Length(to);
+            float standoff = kFlameRange * 0.55f;
+            goal = dist > standoff ? Vector2Subtract(target, Vector2Scale(util::SafeNormalize(to), standoff)) : anchor_;
+            // Face the target even while holding.
+            float want = atan2f(to.y, to.x);
+            float diff = atan2f(sinf(want - heading_), cosf(want - heading_));
+            heading_ += Clamp(diff, -kTurnRate * dt, kTurnRate * dt);
         }
     }
-    Vector2 to = Vector2Subtract(goal, pos_);
-    dir_ = util::SafeNormalize(to, dir_);
-    // Overshoot the target so it barrels through the crowd.
-    chargeTime_ = fminf((Vector2Length(to) + 260.0f) / kChargeSpeed, 1.1f);
+
+    Vector2 to = Vector2Subtract(goal, anchor_);
+    float dist = Vector2Length(to);
+    if (dist > 1.0f) {
+        Vector2 dir = Vector2Scale(to, 1.0f / dist);
+        anchor_ = Vector2Add(anchor_, Vector2Scale(dir, fminf(speed * dt, dist)));
+        if (speed == kRegroupSpeed || dist > kFlameRange) {
+            // Moving any real distance: turn toward travel.
+            float want = atan2f(dir.y, dir.x);
+            float diff = atan2f(sinf(want - heading_), cosf(want - heading_));
+            heading_ += Clamp(diff, -kTurnRate * dt, kTurnRate * dt);
+        }
+    }
+    const float limit = cfg::kMapHalfExtent - 40.0f;
+    anchor_.x = Clamp(anchor_.x, -limit, limit);
+    anchor_.y = Clamp(anchor_.y, -limit, limit);
 }
 
 void DevilDogWeapon::Update(Game& game, float dt) {
     clock_ += dt;
-    hounds_.Update(game, dt);
-    const float mult = game.DamageMultiplier();
-
     if (!placed_) {
         placed_ = true;
-        pos_ = Vector2Add(game.player.pos, {-40.0f, 30.0f});
+        anchor_ = game.player.pos;
+        heading_ = atan2f(game.player.facing.y, game.player.facing.x);
+        for (int i = 0; i < kDogs; ++i) dogs_[i].pos = FormationSlot(i);
     }
+    MoveSquad(game, dt);
 
-    if (chargeTime_ > 0.0f) {
-        chargeTime_ -= dt;
-        pos_ = Vector2Add(pos_, Vector2Scale(dir_, kChargeSpeed * dt));
-        const float limit = cfg::kMapHalfExtent - kBodyRadius;
-        pos_.x = Clamp(pos_.x, -limit, limit);
-        pos_.y = Clamp(pos_.y, -limit, limit);
+    const float mult = game.DamageMultiplier();
+    flameTimer_ -= dt * game.AttackSpeedMultiplier();
+    const bool tick = flameTimer_ <= 0.0f;
+    if (tick) flameTimer_ = kFlameTick;
+    const Vector2 squadFwd = util::FromAngle(heading_);
+
+    std::vector<Vector2> killedAt;
+    for (int i = 0; i < kDogs; ++i) {
+        Dog& dog = dogs_[i];
+        // Hold formation.
+        Vector2 slot = FormationSlot(i);
+        Vector2 to = Vector2Subtract(slot, dog.pos);
+        float d = Vector2Length(to);
+        if (d > 0.5f) dog.pos = Vector2Add(dog.pos, Vector2Scale(to, fminf(kDogSpeed * dt, d) / d));
+        if (dog.flameAnim > 0.0f) dog.flameAnim -= dt;
+
+        dog.trailTimer -= dt;
+        if (dog.trailTimer <= 0.0f) {
+            dog.trailTimer = 0.15f;
+            trail_.Drop(dog.pos, 22.0f, 2.5f);
+        }
+
+        // Each dog aims at its own nearest enemy, as long as it's roughly ahead of the squad.
+        dog.aim = squadFwd;
+        std::vector<Enemy*> near = game.FindNearestEnemies(dog.pos, kFlameRange + 30.0f, 1);
+        if (near.empty()) continue;
+        Vector2 aim = util::SafeNormalize(Vector2Subtract(near[0]->pos, dog.pos), squadFwd);
+        if (Vector2DotProduct(aim, squadFwd) < -0.2f) continue;  // behind the squad: not this dog's sector
+        dog.aim = aim;
+        dog.flameAnim = 0.2f;
+        if (!tick) continue;
 
         for (Enemy& e : game.enemies) {
             if (!e.alive) continue;
-            float reach = kBodyRadius + e.Radius();
-            if (Vector2DistanceSqr(e.pos, pos_) > reach * reach) continue;
-            if (!hits_.TryHit(e.id, clock_, 0.4f)) continue;
-            // Knock enemies aside, off the charge line.
-            Vector2 side{-dir_.y, dir_.x};
-            if (Vector2DotProduct(Vector2Subtract(e.pos, pos_), side) < 0.0f) side = Vector2Negate(side);
-            if (game.DamageEnemy(e, kChargeDamage * mult, side, 380.0f)) OnKill(e.pos);
-        }
-
-        trailTimer_ -= dt;
-        if (trailTimer_ <= 0.0f) {
-            trailTimer_ = 0.05f;
-            trail_.Drop(pos_, 26.0f, 3.0f);
-        }
-        if (chargeTime_ <= 0.0f) restTime_ = 0.25f;
-    } else {
-        restTime_ -= dt * game.AttackSpeedMultiplier();
-        if (restTime_ <= 0.0f) StartCharge(game);
-    }
-
-    // Flamethrower pack: constant aura around the dog.
-    auraTimer_ -= dt;
-    if (auraTimer_ <= 0.0f) {
-        auraTimer_ = 0.2f;
-        for (Enemy& e : game.enemies) {
-            if (!e.alive) continue;
-            float reach = kAuraRadius + e.Radius();
-            if (Vector2DistanceSqr(e.pos, pos_) > reach * reach) continue;
-            e.Ignite(16.0f * mult, 2.5f);
-            if (game.DamageEnemy(e, kAuraDamage * mult, {0, 0}, 0.0f)) OnKill(e.pos);
+            Vector2 te = Vector2Subtract(e.pos, dog.pos);
+            float dist = Vector2Length(te);
+            if (dist > kFlameRange + e.Radius()) continue;
+            if (dist > e.Radius() && fabsf(Vector2Angle(dog.aim, Vector2Scale(te, 1.0f / dist))) > kFlameHalfAngle)
+                continue;
+            e.Ignite(kBurnDps * mult, 2.5f);
+            if (game.DamageEnemy(e, kFlameDamage * mult, dog.aim, 60.0f)) blasts_.Queue(e.pos, 0);
         }
     }
 
     int kills = blasts_.Detonate(game, kBlastRadius, kBlastDamage * mult, kMaxChain);
-    if (kills > 0) game.player.Heal(0.5f * kills);
+    if (kills > 0) game.player.Heal(0.4f * kills);
     trail_.Update(game, dt, 4.0f * mult, 10.0f * mult);
-    hits_.Prune(clock_);
 }
 
-void DevilDogWeapon::DrawUnder(const Game& game) const {
-    trail_.Draw();
-    hounds_.DrawUnder(game);
-}
+void DevilDogWeapon::DrawUnder(const Game& /*game*/) const { trail_.Draw(); }
 
-void DevilDogWeapon::Draw(const Game& game) const {
-    hounds_.Draw(game);
-    render::DrawFlameAura(pos_, kAuraRadius, clock_);
-    render::DrawDog(pos_, dir_, chargeTime_ > 0.0f, render::DogStyle::Devil);
+void DevilDogWeapon::Draw(const Game& /*game*/) const {
+    for (const Dog& d : dogs_) {
+        if (d.flameAnim > 0.0f) {
+            // Flame comes out of the nozzle beside the head.
+            Vector2 side{-d.aim.y, d.aim.x};
+            Vector2 nozzle = Vector2Add(Vector2Add(d.pos, Vector2Scale(side, 12.0f)), Vector2Scale(d.aim, 27.0f));
+            render::DrawFlameCone(nozzle, d.aim, kFlameRange - 27.0f, kFlameHalfAngle, clock_);
+        }
+        render::DrawDog(d.pos, d.aim, d.flameAnim > 0.0f, render::DogStyle::FireTeam);
+    }
 }
 
 // ---------------------------------------------------------------------------
-// Pop Quiz Air Raid
+// Pop Quiz Air Cav
 // ---------------------------------------------------------------------------
 
-AirRaidWeapon::AirRaidWeapon() : Weapon(WeaponId::AirRaid) {
-    jets_ = CreateWeapon(WeaponId::FighterJet);
-    minigun_ = CreateWeapon(WeaponId::MechPencil);
-}
+AirCavWeapon::AirCavWeapon() : Weapon(WeaponId::AirCav) { minigun_ = CreateWeapon(WeaponId::MechPencil); }
 
-void AirRaidWeapon::StartRun(Game& game) {
+void AirCavWeapon::StartRun(Game& game) {
     // Fly over a random enemy near the player (or the player if it's quiet).
     Vector2 center = game.player.pos;
     std::vector<Enemy*> near = game.FindNearestEnemies(game.player.pos, 450.0f, 20);
@@ -418,39 +450,64 @@ void AirRaidWeapon::StartRun(Game& game) {
 
     Vector2 dir = util::FromAngle(util::RandFloat(0.0f, 2.0f * PI));
     Vector2 side{-dir.y, dir.x};
-    // Two bombers in formation: two parallel rows.
-    for (float offset : {-55.0f, 55.0f}) {
-        Bomber b;
-        b.start = Vector2Add(Vector2Subtract(center, Vector2Scale(dir, kRunLength * 0.5f)), Vector2Scale(side, offset));
-        b.dir = dir;
-        b.traveled = 0.0f;
-        b.nextDrop = kRunLength * 0.15f;  // start dropping once on screen
-        bombers_.push_back(b);
+    // Two helicopters side by side: two parallel rows of bombs.
+    for (float offset : {-60.0f, 60.0f}) {
+        Helicopter h;
+        h.start = Vector2Add(Vector2Subtract(center, Vector2Scale(dir, kRunLength * 0.5f)), Vector2Scale(side, offset));
+        h.dir = dir;
+        h.traveled = offset < 0.0f ? 0.0f : -40.0f;  // slightly staggered formation
+        h.nextDrop = kRunLength * 0.2f;
+        h.fireTimer = 0.0f;
+        helis_.push_back(h);
     }
 }
 
-void AirRaidWeapon::Update(Game& game, float dt) {
-    jets_->Update(game, dt);
+void AirCavWeapon::Update(Game& game, float dt) {
+    clock_ += dt;
     minigun_->Update(game, dt);
+    const float speedMult = game.AttackSpeedMultiplier();
+    const float mult = game.DamageMultiplier();
 
-    runTimer_ -= dt * game.AttackSpeedMultiplier();
+    runTimer_ -= dt * speedMult;
     if (runTimer_ <= 0.0f) {
         runTimer_ = kRunInterval;
         StartRun(game);
     }
 
-    for (Bomber& b : bombers_) {
-        b.traveled += kBomberSpeed * dt;
-        while (b.traveled >= b.nextDrop && b.nextDrop <= kRunLength * 0.85f) {
-            bombs_.push_back({Vector2Add(b.start, Vector2Scale(b.dir, b.nextDrop)), kFuse});
-            b.nextDrop += kDropSpacing;
+    for (Helicopter& h : helis_) {
+        h.traveled += kHeliSpeed * dt;
+        const Vector2 pos = h.Pos();
+        // Bombing run: a row of exploding pencils along the flight path.
+        while (h.traveled >= h.nextDrop && h.nextDrop <= kRunLength * 0.8f) {
+            bombs_.push_back({Vector2Add(h.start, Vector2Scale(h.dir, h.nextDrop)), kFuse});
+            h.nextDrop += kDropSpacing;
         }
+        // Strafing: rake the nearest enemy with lead from the door gun.
+        h.fireTimer -= dt * speedMult;
+        if (h.fireTimer > 0.0f) continue;
+        std::vector<Enemy*> targets = game.FindNearestEnemies(pos, kStrafeRange, 1);
+        if (targets.empty()) {
+            h.fireTimer = 0.0f;
+            continue;
+        }
+        h.fireTimer = kStrafeInterval;
+        Vector2 dir = util::SafeNormalize(Vector2Subtract(targets[0]->pos, pos), h.dir);
+        Projectile p;
+        p.kind = ProjectileKind::Lead;
+        p.pos = pos;
+        p.vel = Vector2Scale(Vector2Rotate(dir, util::RandFloat(-0.08f, 0.08f)), 820.0f);
+        p.damage = kStrafeDamage * mult;
+        p.radius = 6.0f;
+        p.life = 0.55f;
+        p.knockback = 40.0f;
+        p.pierce = 1;
+        game.projectiles.push_back(p);
     }
-    bombers_.erase(std::remove_if(bombers_.begin(), bombers_.end(),
-                                  [](const Bomber& b) { return b.traveled > kRunLength; }),
-                   bombers_.end());
+    helis_.erase(std::remove_if(helis_.begin(), helis_.end(),
+                                [](const Helicopter& h) { return h.traveled > kRunLength; }),
+                 helis_.end());
 
-    const float damage = kBombDamage * game.DamageMultiplier();
+    const float damage = kBombDamage * mult;
     for (Bomb& bomb : bombs_) {
         bomb.fuse -= dt;
         if (bomb.fuse > 0.0f) continue;
@@ -461,12 +518,12 @@ void AirRaidWeapon::Update(Game& game, float dt) {
                  bombs_.end());
 }
 
-void AirRaidWeapon::Draw(const Game& game) const {
+void AirCavWeapon::Draw(const Game& game) const {
     for (const Bomb& b : bombs_) render::DrawBomb(b.pos, b.fuse / kFuse);
-    jets_->Draw(game);
     minigun_->Draw(game);
-    for (const Bomber& b : bombers_) {
-        render::DrawJet(Vector2Add(b.start, Vector2Scale(b.dir, b.traveled)), b.dir, 1.8f);
+    for (const Helicopter& h : helis_) {
+        if (h.traveled < 0.0f) continue;
+        render::DrawHelicopter(h.Pos(), h.dir, clock_ * 25.0f, 1.3f);
     }
 }
 

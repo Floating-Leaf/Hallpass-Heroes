@@ -11,6 +11,8 @@ You are a student swarmed by homework. Move around, your weapons fire on their o
 | Space | Hall Pass dash (once owned) |
 | Esc | Pause / resume |
 | 1 / 2 / 3, arrows + Enter, or mouse | Pick a level-up card |
+| X (or click Skip) | Skip a level-up (3 per run, gives nothing) |
+| R (or click Re-roll) | Spend a stored re-roll for 3 new cards |
 | Enter | Restart after Game Over / Victory |
 
 ## How to play
@@ -25,6 +27,14 @@ upgrades to what you own and ready combos. If everything you own is maxed, you
 get filler rewards instead: **Snack Break** (heal 30% HP) or **Extra Credit**
 (+5% damage for the rest of the run).
 
+Every level-up screen has two extra buttons:
+
+- **Skip**: you get 3 per run. Skipping gives nothing; losing the level is the penalty.
+- **Re-roll**: re-rolls are a rare drop (a spinning white die). Regular homework
+  almost never drops one; Group Project elites drop one about a quarter of the
+  time. Collected re-rolls are shown on the HUD under the kill count, and each
+  one swaps the current 3 cards for 3 new ones.
+
 The XP curve is tuned so a typical build finishes maxing out around the 10:00
 boss fight rather than before it.
 
@@ -33,24 +43,32 @@ boss fight rather than before it.
 
 ### Combos and ultimates
 
-When a combo's requirements are met, your next level-up offers it (combo cards
+A combo needs **both** of its ingredients at **max level (5)**. Ultimates need
+both of their ingredients (a combo plus another combo or a maxed item) owned and
+maxed. When the requirements are met, your next level-up offers it (combo cards
 glow and always show up first). Picking it merges the ingredients into **one
 slot**, freeing the other. A passive that gets merged keeps its effect without
-taking a slot. Every level-up card shows which combo that item feeds into, with
-each ingredient's progress, and flags when the pick will make a combo ready.
+taking a slot.
+
+Recipes are **never shown in game**: not on the level-up cards and not on the
+HUD. Instead each item's card carries a short flavor line hinting at its
+partner, e.g. Dog: *"A good boy... but he's always staring at your lighter."*
+A combo card's flavor line hints at its ultimate.
+
+Spoilers for the full recipe list:
 
 | Combo | Recipe | What it does |
 | --- | --- | --- |
-| Hellhound | Dog (Lv 5) + Lighter | Fire-breathing hounds that torch enemies and leave burning trails |
-| Fighter Jet | Paper Plane (Lv 5) + Stapler | Jets circle the screen strafing enemies with staples |
-| Mechanical Pencil Minigun | Pencil (Lv 5) + Sharpener | Constant stream of lead at the nearest enemies |
-| Running with Scissors | Scissors (Lv 5) + Hall Pass | Every dash flings blades in a spiral and leaves a slicing trail |
-| Principal's Yardstick | Ruler (Lv 5) + Detention | Giant screen-wide sweeps; Detention's extra spawns (purple corner) drop bonus XP |
+| Hellhound | Dog (Lv 5) + Lighter (Lv 5) | Fire-breathing hounds that torch enemies and leave burning trails |
+| Fighter Jet | Paper Plane (Lv 5) + Stapler (Lv 5) | Jets circle the screen strafing enemies with staples |
+| Mechanical Pencil Minigun | Pencil (Lv 5) + Sharpener (Lv 5) | Constant stream of lead at the nearest enemies |
+| Running with Scissors | Scissors (Lv 5) + Hall Pass (Lv 5) | Every dash flings blades in a spiral and leaves a slicing trail |
+| Principal's Yardstick | Ruler (Lv 5) + Detention (Lv 5) | Giant screen-wide sweeps; Detention's extra spawns (purple corner) drop bonus XP |
 
 | Ultimate | Recipe | What it does |
 | --- | --- | --- |
-| Devil Dog Gone Wild | Hellhound + Backpack (Lv 5) | A berserk flamethrower dog charges across the screen; kills explode in chaining fireballs |
-| Pop Quiz Air Raid | Fighter Jet + Mechanical Pencil Minigun | Bombing runs drop rows of exploding pencils; jets and minigun keep firing |
+| Devil Dog Gone Wild | Hellhound + Backpack (Lv 5) | A 3-dog fire team in military helmets advances in formation with flamethrowers; kills explode in chaining fireballs |
+| Pop Quiz Air Cav | Fighter Jet + Mechanical Pencil Minigun | Helicopters fly over every few seconds on strafing and bombing runs, dropping rows of exploding pencils; the minigun keeps firing |
 | Expelled | Running with Scissors + Principal's Yardstick | Every dash is a screen-clearing charge; elites hit are deleted |
 
 A banner announces each combo or ultimate when it unlocks.
@@ -128,9 +146,9 @@ every build. Missing files are skipped, so the game runs without them.
 | `src/spawner.*` | Off-screen spawning, unlock schedule, difficulty ramp, boss timing |
 | `src/weapon.*` | Weapon base class and the 7 base weapons |
 | `src/combo_weapon.*` | The 5 combos and 3 ultimates |
-| `src/items.*` | Item catalogue: names, descriptions, level-up text, combo recipes |
+| `src/items.*` | Item catalogue: names, descriptions, level-up text, flavor hints, combo recipes |
 | `src/effect.*` | Short visual effects (explosions, shockwaves) |
-| `src/pickup.*` | Gold star (XP) drops, magnet pickup, elite chests |
+| `src/pickup.*` | Gold star (XP) drops, magnet pickup, elite chests, re-roll tokens |
 | `src/projectile.*` | Player projectiles and the boss's paper bullets |
 | `src/render.*` | All world drawing (swap shapes for sprites here) |
 | `src/ui.*` | HUD and overlay screens |
@@ -142,5 +160,7 @@ every build. Missing files are skipped, so the game runs without them.
 - [x] Stage 2: XP, leveling, level-up picker, all weapons and passives
 - [x] Stage 3: all enemy types, spawn ramping, boss, win screen
 - [x] Stage 4: combos and ultimates, shared item slots, filler rewards, slower XP curve
-- [ ] Stage 5: title/pause/stats screens, sound, visual polish
-- [ ] Stage 6: balance pass
+- [x] Stage 4b: combos need both ingredients maxed, hidden recipes with flavor hints, Skip and Re-roll, Devil Dog fire team, Air Cav helicopters
+- [ ] Stage 5: main menu, achievements + save file, pause/stats screens, sound and music, visual polish
+- [ ] Stage 6: secret stage Operation Homework and Jungle Ops boss
+- [ ] Stage 7: balance pass

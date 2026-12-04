@@ -22,7 +22,7 @@ enum class WeaponId {
     Yardstick,
     // Ultimates (formed from a combo + another item).
     DevilDog,
-    AirRaid,
+    AirCav,
     Expelled,
     Count
 };
@@ -52,6 +52,7 @@ struct ItemInfo {
     Color color;                           // card / HUD accent
     bool cursed;
     const char* flavor;                    // optional quote shown on the unlock banner
+    const char* hint;                      // card flavor text that hints at the combo partner (never the recipe)
 };
 
 const ItemInfo& GetWeaponInfo(WeaponId id);
@@ -64,11 +65,15 @@ int GetWeaponMaxLevel(WeaponId id);
 // Combo recipes
 // ---------------------------------------------------------------------------
 
+// Both ingredients must be at their max level (base items: kItemMaxLevel,
+// combos: their single level). Recipes are never shown to the player.
 struct Ingredient {
     bool passive = false;
-    int id = 0;        // WeaponId or PassiveId, cast to int
-    int minLevel = 1;  // level the ingredient must have reached
+    int id = 0;  // WeaponId or PassiveId, cast to int
 };
+
+// Level an ingredient must reach before its recipe is ready.
+int IngredientMaxLevel(const Ingredient& ing);
 
 struct Recipe {
     WeaponId result;
@@ -97,6 +102,8 @@ struct LevelUpChoice {
 };
 
 const ItemInfo& GetChoiceInfo(const LevelUpChoice& choice);
+// Flavor text hinting at a combo partner, or nullptr.
+const char* GetChoiceHint(const LevelUpChoice& choice);
 // Text describing what this pick does (blurb for new items, upgrade text otherwise).
 const char* GetChoiceDescription(const LevelUpChoice& choice);
 

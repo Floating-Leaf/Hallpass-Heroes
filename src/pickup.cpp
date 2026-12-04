@@ -86,3 +86,30 @@ int UpdateChests(Game& game) {
         game.chests.end());
     return opened;
 }
+
+int UpdateRerollPickups(Game& game, float dt) {
+    const Player& player = game.player;
+    int collected = 0;
+    for (RerollPickup& r : game.rerollPickups) {
+        Vector2 to = Vector2Subtract(player.pos, r.pos);
+        float dist = Vector2Length(to);
+        if (!r.magnetized && dist <= player.pickupRadius) {
+            r.magnetized = true;
+            r.speed = 150.0f;
+        }
+        if (r.magnetized) {
+            r.speed += 1400.0f * dt;
+            float step = fminf(r.speed * dt, dist);
+            r.pos = Vector2Add(r.pos, Vector2Scale(util::SafeNormalize(to), step));
+            dist -= step;
+        }
+        if (dist <= player.radius + 6.0f) {
+            r.alive = false;
+            ++collected;
+        }
+    }
+    game.rerollPickups.erase(std::remove_if(game.rerollPickups.begin(), game.rerollPickups.end(),
+                                            [](const RerollPickup& r) { return !r.alive; }),
+                             game.rerollPickups.end());
+    return collected;
+}
