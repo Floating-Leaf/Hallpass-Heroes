@@ -1,6 +1,7 @@
 #include "game.h"
 
 #include <algorithm>
+#include <cstddef>
 
 #include "config.h"
 #include "render.h"
@@ -22,6 +23,11 @@ void Game::Reset() {
     weapons.clear();
     weapons.push_back(CreateWeapon(WeaponId::Pencil));
     passiveLevels.fill(0);
+    passiveAbsorbed.fill(false);
+    weaponRetired.fill(false);
+    extraCredit = 0;
+    effects.clear();
+    banner = Banner{};
     spawner.Reset();
     pendingLevelUps = 0;
     choices.clear();
@@ -64,6 +70,7 @@ void Game::Update(float dt) {
 
 void Game::UpdatePlaying(float dt) {
     runTime += dt;
+    if (banner.timer > 0.0f) banner.timer -= dt;
 
     ApplyPassiveStats();
     player.Update(dt);
@@ -72,6 +79,7 @@ void Game::UpdatePlaying(float dt) {
     for (auto& weapon : weapons) weapon->Update(*this, dt);
     UpdateProjectiles(*this, dt);
     UpdateEnemyBullets(*this, dt);
+    UpdateEffects(effects, dt);
     RemoveDead();
 
     int xp = UpdateXpStars(*this, dt);
@@ -105,11 +113,16 @@ void Game::ApplyPassiveStats() {
     int hallPass = PassiveLevel(PassiveId::HallPass);
     player.canDash = hallPass > 0;
     player.dashCooldownMax = 3.0f - 0.4f * (hallPass - 1);  // 3.0s at Lv1 down to 1.4s at Lv5
+    // Dash combos want to dash often.
+    if (HasWeapon(WeaponId::RunningScissors) || HasWeapon(WeaponId::Expelled)) {
+        player.dashCooldownMax = fminf(player.dashCooldownMax, 1.5f);
+    }
 }
 
 float Game::DamageMultiplier() const {
     int detention = PassiveLevel(PassiveId::Detention);
-    return detention > 0 ? 1.3f + 0.1f * (detention - 1) : 1.0f;
+    float mult = detention > 0 ? 1.3f + 0.1f * (detention - 1) : 1.0f;
+    return mult * (1.0f + kExtraCreditDamage * extraCredit);
 }
 
 float Game::AttackSpeedMultiplier() const { return 1.0f + 0.1f * PassiveLevel(PassiveId::Sharpener); }
@@ -119,12 +132,36 @@ float Game::SpawnRateMultiplier() const {
     return detention > 0 ? 1.5f + 0.1f * (detention - 1) : 1.0f;
 }
 
-int Game::WeaponSlots() const { return kBaseWeaponSlots + (PassiveLevel(PassiveId::Backpack) > 0 ? 1 : 0); }
+int Game::SlotCount() const { return kBaseItemSlots + (PassiveLevel(PassiveId::Backpack) > 0 ? 1 : 0); }
 
-int Game::OwnedPassiveCount() const {
-    int n = 0;
-    for (int lvl : passiveLevels) n += lvl > 0 ? 1 : 0;
+int Game::SlotsUsed() const {
+    int n = static_cast<int>(weapons.size());
+    for (int i = 0; i < kPassiveCount; ++i) n += (passiveLevels[i] > 0 && !passiveAbsorbed[i]) ? 1 : 0;
     return n;
+}
+
+int Game::IngredientLevel(const Ingredient& ing) const {
+    if (ing.passive) return passiveAbsorbed[ing.id] ? 0 : passiveLevels[ing.id];
+    const Weapon* w = FindWeapon(static_cast<WeaponId>(ing.id));
+    return w ? w->Level() : 0;
+}
+
+bool Game::RecipeDone(const Recipe& recipe) const {
+    return HasWeapon(recipe.result) || weaponRetired[static_cast<int>(recipe.result)];
+}
+
+bool Game::RecipeReady(const Recipe& recipe) const {
+    return !RecipeDone(recipe) && IngredientLevel(recipe.a) >= recipe.a.minLevel &&
+           IngredientLevel(recipe.b) >= recipe.b.minLevel;
+}
+
+bool Game::AnyComboReady() const {
+    int count = 0;
+    const Recipe* recipes = GetRecipes(&count);
+    for (int i = 0; i < count; ++i) {
+        if (RecipeReady(recipes[i])) return true;
+    }
+    return false;
 }
 
 Weapon* Game::FindWeapon(WeaponId id) const {
@@ -146,35 +183,46 @@ void Game::OpenLevelUp() {
 }
 
 void Game::GenerateChoices() {
-    std::vector<LevelUpChoice> pool;
+    // Ready combos are always offered first.
+    std::vector<LevelUpChoice> result;
+    int recipeCount = 0;
+    const Recipe* recipes = GetRecipes(&recipeCount);
+    for (int i = 0; i < recipeCount && result.size() < 3; ++i) {
+        if (RecipeReady(recipes[i])) result.push_back({LevelUpChoice::Kind::Combo, i, 1});
+    }
 
-    const bool weaponSlotFree = static_cast<int>(weapons.size()) < WeaponSlots();
-    for (int i = 0; i < kWeaponCount; ++i) {
+    // Upgrades to owned items, plus new items while a slot is free.
+    std::vector<LevelUpChoice> pool;
+    const bool slotFree = SlotFree();
+    for (int i = 0; i < kBaseWeaponCount; ++i) {
+        if (weaponRetired[i]) continue;
         Weapon* w = FindWeapon(static_cast<WeaponId>(i));
         if (w) {
             if (!w->IsMaxLevel()) pool.push_back({LevelUpChoice::Kind::Weapon, i, w->Level() + 1});
-        } else if (weaponSlotFree) {
+        } else if (slotFree) {
             pool.push_back({LevelUpChoice::Kind::Weapon, i, 1});
         }
     }
-
-    const bool passiveSlotFree = OwnedPassiveCount() < kPassiveSlots;
     for (int i = 0; i < kPassiveCount; ++i) {
+        if (passiveAbsorbed[i]) continue;
         int lvl = passiveLevels[i];
         if (lvl > 0) {
             if (lvl < kItemMaxLevel) pool.push_back({LevelUpChoice::Kind::Passive, i, lvl + 1});
-        } else if (passiveSlotFree) {
+        } else if (slotFree) {
             pool.push_back({LevelUpChoice::Kind::Passive, i, 1});
         }
     }
 
-    // Fisher-Yates shuffle, then take the first three.
+    // Fisher-Yates shuffle, then fill up to three cards.
     for (int i = static_cast<int>(pool.size()) - 1; i > 0; --i) {
         std::swap(pool[i], pool[util::RandInt(0, i)]);
     }
-    if (pool.size() > 3) pool.resize(3);
-    if (pool.empty()) pool.push_back({LevelUpChoice::Kind::Snack, 0, 1});
-    choices = pool;
+    for (size_t i = 0; i < pool.size() && result.size() < 3; ++i) result.push_back(pool[i]);
+
+    // Nothing left to learn: filler rewards.
+    if (result.size() < 3) result.push_back({LevelUpChoice::Kind::Snack, 0, 1});
+    if (result.size() < 3) result.push_back({LevelUpChoice::Kind::ExtraCredit, 0, 1});
+    choices = result;
 }
 
 void Game::ApplyChoice(const LevelUpChoice& choice) {
@@ -190,11 +238,54 @@ void Game::ApplyChoice(const LevelUpChoice& choice) {
             if (lvl < kItemMaxLevel) ++lvl;
             break;
         }
+        case LevelUpChoice::Kind::Combo: {
+            int count = 0;
+            const Recipe* recipes = GetRecipes(&count);
+            if (choice.id >= 0 && choice.id < count && RecipeReady(recipes[choice.id])) FormCombo(recipes[choice.id]);
+            break;
+        }
         case LevelUpChoice::Kind::Snack:
-            player.Heal(player.maxHp * 0.3f);
+            player.Heal(player.maxHp * kSnackHealFraction);
+            break;
+        case LevelUpChoice::Kind::ExtraCredit:
+            ++extraCredit;
             break;
     }
     ApplyPassiveStats();
+}
+
+void Game::FormCombo(const Recipe& recipe) {
+    // The result takes the slot of the first ingredient found in the weapon list;
+    // every other ingredient's slot is freed.
+    size_t insertAt = weapons.size();
+    auto consume = [&](const Ingredient& ing) {
+        if (ing.passive) {
+            passiveAbsorbed[ing.id] = true;  // effect stays, slot is freed
+            return;
+        }
+        weaponRetired[ing.id] = true;
+        for (size_t i = 0; i < weapons.size(); ++i) {
+            if (static_cast<int>(weapons[i]->Id()) != ing.id) continue;
+            insertAt = std::min(insertAt, i);
+            weapons.erase(weapons.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    };
+    consume(recipe.a);
+    consume(recipe.b);
+    insertAt = std::min(insertAt, weapons.size());
+    weapons.insert(weapons.begin() + static_cast<std::ptrdiff_t>(insertAt), CreateWeapon(recipe.result));
+
+    banner.id = recipe.result;
+    banner.timer = kBannerDuration;
+}
+
+void Game::PickChoice(int index) {
+    if (index < 0 || index >= static_cast<int>(choices.size())) return;
+    ApplyChoice(choices[index]);
+    --pendingLevelUps;
+    if (pendingLevelUps > 0) OpenLevelUp();
+    else state = GameState::Playing;
 }
 
 void Game::UpdateLevelUp(float dt) {
@@ -223,11 +314,7 @@ void Game::UpdateLevelUp(float dt) {
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) picked = i;
     }
 
-    if (picked < 0) return;
-    ApplyChoice(choices[picked]);
-    --pendingLevelUps;
-    if (pendingLevelUps > 0) OpenLevelUp();
-    else state = GameState::Playing;
+    if (picked >= 0) PickChoice(picked);
 }
 
 // ---------------------------------------------------------------------------
@@ -283,10 +370,41 @@ const Enemy* Game::FindBoss() const {
     return nullptr;
 }
 
-void Game::SpawnEnemy(EnemyType type, Vector2 pos) {
+void Game::SpawnEnemy(EnemyType type, Vector2 pos, bool detentionSpawn) {
     const bool important = type == EnemyType::GroupProject || type == EnemyType::FinalExam;
     if (!important && enemies.size() + pendingEnemies_.size() >= static_cast<size_t>(cfg::kMaxEnemies)) return;
     pendingEnemies_.push_back(MakeEnemy(type, pos, Spawner::HpMultiplier(runTime), spawner.NextId()));
+    pendingEnemies_.back().detentionSpawn = detentionSpawn;
+}
+
+bool Game::DetentionBonusActive() const {
+    return HasWeapon(WeaponId::Yardstick) || HasWeapon(WeaponId::Expelled);
+}
+
+int Game::DamageArea(Vector2 pos, float radius, float damage, float knockForce, std::vector<Vector2>* killedAt) {
+    int killed = 0;
+    for (Enemy& e : enemies) {
+        if (!e.alive) continue;
+        float reach = radius + e.Radius();
+        Vector2 to = Vector2Subtract(e.pos, pos);
+        if (Vector2LengthSqr(to) > reach * reach) continue;
+        if (DamageEnemy(e, damage, util::SafeNormalize(to), knockForce)) {
+            ++killed;
+            if (killedAt) killedAt->push_back(e.pos);
+        }
+    }
+    return killed;
+}
+
+void Game::AddEffect(EffectKind kind, Vector2 pos, float radius, float duration) {
+    constexpr size_t kMaxEffects = 300;
+    if (effects.size() >= kMaxEffects) return;
+    VisualEffect fx;
+    fx.kind = kind;
+    fx.pos = pos;
+    fx.radius = radius;
+    fx.duration = duration;
+    effects.push_back(fx);
 }
 
 void Game::SpawnEnemyBullet(Vector2 pos, Vector2 vel, float damage) {
@@ -322,7 +440,10 @@ void Game::OnEnemyKilled(Enemy& enemy) {
             break;
     }
 
-    if (enemy.xpValue > 0) DropXpStar(xpStars, enemy.pos, enemy.xpValue);
+    int xp = enemy.xpValue;
+    // Principal's Yardstick: the extra kids Detention brings in are worth more.
+    if (xp > 0 && enemy.detentionSpawn && DetentionBonusActive()) xp = xp * 2 + 1;
+    if (xp > 0) DropXpStar(xpStars, enemy.pos, xp);
 }
 
 void Game::RemoveDead() {
@@ -344,20 +465,24 @@ void Game::Draw() const {
     render::DrawFloor(camera);
     for (const XpStar& s : xpStars) render::DrawXpStar(s.pos, s.value, runTime);
     for (const Chest& c : chests) render::DrawChest(c.pos, runTime);
+    const bool detentionMarks = DetentionBonusActive();
+    for (const auto& weapon : weapons) weapon->DrawUnder(*this);
     for (const Enemy& e : enemies) {
-        if (!e.IsElite() && !e.IsBoss()) render::DrawEnemy(e);
+        if (!e.IsElite() && !e.IsBoss()) render::DrawEnemy(e, detentionMarks);
     }
     for (const Enemy& e : enemies) {  // big ones on top
-        if (e.IsElite() || e.IsBoss()) render::DrawEnemy(e);
+        if (e.IsElite() || e.IsBoss()) render::DrawEnemy(e, detentionMarks);
     }
     for (const auto& weapon : weapons) weapon->Draw(*this);
     for (const Projectile& p : projectiles) render::DrawProjectile(p);
+    for (const VisualEffect& fx : effects) render::DrawEffect(fx);
     render::DrawPlayer(player);
     for (const EnemyBullet& b : enemyBullets) render::DrawEnemyBullet(b);
     EndMode2D();
 
     ui::DrawHud(*this);
     ui::DrawOffscreenMarkers(*this);
+    if (state == GameState::Playing || state == GameState::Paused) ui::DrawComboBanner(*this);
     if (state == GameState::LevelUp) ui::DrawLevelUp(*this);
     if (state == GameState::Paused) ui::DrawPauseOverlay();
     if (state == GameState::GameOver) ui::DrawGameOver(*this);

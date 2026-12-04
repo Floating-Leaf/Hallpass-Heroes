@@ -16,6 +16,8 @@ void DrawPauseOverlay();
 void DrawLevelUp(const Game& game);
 // Screen rect of level-up card `index` out of `count` (shared by drawing and mouse input).
 Rectangle LevelUpCardRect(int index, int count);
+// "COMBO UNLOCKED" banner shown for a few seconds after a combo forms.
+void DrawComboBanner(const Game& game);
 void DrawGameOver(const Game& game);
 void DrawVictory(const Game& game);
 // Edge-of-screen arrows pointing at off-screen chests, elites and the boss.

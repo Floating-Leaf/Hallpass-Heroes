@@ -9,6 +9,7 @@ void UpdateProjectiles(Game& game, float dt) {
     for (Projectile& p : game.projectiles) {
         if (!p.alive) continue;
 
+        if (p.turnRate != 0.0f) p.vel = Vector2Rotate(p.vel, p.turnRate * dt);
         p.pos = Vector2Add(p.pos, Vector2Scale(p.vel, dt));
         p.life -= dt;
         if (p.life <= 0.0f) {

@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "combo_weapon.h"
 #include "game.h"
 #include "render.h"
 #include "util.h"
@@ -160,29 +161,29 @@ void StaplerWeapon::OnLevelUp(int newLevel) {
 // Dog
 // ---------------------------------------------------------------------------
 
-DogWeapon::DogWeapon() : Weapon(WeaponId::Dog) {}
-
-void DogWeapon::AddDog(Vector2 near) {
-    Dog d;
-    d.pos = Vector2Add(near, {util::RandFloat(-30.0f, 30.0f), util::RandFloat(-30.0f, 30.0f)});
-    dogs_.push_back(d);
-}
-
 namespace {
 constexpr float kDogLeashRange = 420.0f;  // dogs only chase enemies this close to the player
 constexpr float kDogLoseRange = 520.0f;   // a locked target is dropped beyond this (hysteresis)
 }  // namespace
 
-bool DogWeapon::TargetSharedWithEarlierDog(size_t dogIndex) const {
-    int id = dogs_[dogIndex].targetId;
+void DogPack::EnsureCount(Vector2 near, int count) {
+    while (static_cast<int>(dogs.size()) < count) {
+        Dog d;
+        d.pos = Vector2Add(near, {util::RandFloat(-30.0f, 30.0f), util::RandFloat(-30.0f, 30.0f)});
+        dogs.push_back(d);
+    }
+}
+
+bool DogPack::TargetSharedWithEarlierDog(size_t dogIndex) const {
+    int id = dogs[dogIndex].targetId;
     if (id == 0) return false;
     for (size_t j = 0; j < dogIndex; ++j) {
-        if (dogs_[j].targetId == id) return true;
+        if (dogs[j].targetId == id) return true;
     }
     return false;
 }
 
-Enemy* DogWeapon::PickTarget(Game& game, const Dog& dog, size_t dogIndex, bool* isFree) const {
+Enemy* DogPack::PickTarget(Game& game, const Dog& dog, size_t dogIndex, bool* isFree) const {
     Enemy* bestFree = nullptr;
     Enemy* bestAny = nullptr;
     float bestFreeDist = 0.0f;
@@ -196,8 +197,8 @@ Enemy* DogWeapon::PickTarget(Game& game, const Dog& dog, size_t dogIndex, bool* 
             bestAnyDist = d;
         }
         bool taken = false;
-        for (size_t j = 0; j < dogs_.size(); ++j) {
-            if (j != dogIndex && dogs_[j].targetId == e.id) taken = true;
+        for (size_t j = 0; j < dogs.size(); ++j) {
+            if (j != dogIndex && dogs[j].targetId == e.id) taken = true;
         }
         if (!taken && (!bestFree || d < bestFreeDist)) {
             bestFree = &e;
@@ -208,15 +209,10 @@ Enemy* DogWeapon::PickTarget(Game& game, const Dog& dog, size_t dogIndex, bool* 
     return bestFree ? bestFree : bestAny;
 }
 
-void DogWeapon::Update(Game& game, float dt) {
-    while (static_cast<int>(dogs_.size()) < dogCount_) AddDog(game.player.pos);
-
-    const float reach = 18.0f;
-
-    for (size_t i = 0; i < dogs_.size(); ++i) {
-        Dog& dog = dogs_[i];
-        dog.biteTimer -= dt * game.AttackSpeedMultiplier();
-        if (dog.biteAnim > 0.0f) dog.biteAnim -= dt;
+void DogPack::Steer(Game& game, float dt, float speed, float standoff, std::vector<Enemy*>& targets) {
+    targets.assign(dogs.size(), nullptr);
+    for (size_t i = 0; i < dogs.size(); ++i) {
+        Dog& dog = dogs[i];
 
         // Stay locked on the current target until it dies or strays too far from the player.
         Enemy* target = dog.targetId ? game.FindEnemyById(dog.targetId) : nullptr;
@@ -231,6 +227,7 @@ void DogWeapon::Update(Game& game, float dt) {
             if (other && isFree) target = other;
         }
         dog.targetId = target ? target->id : 0;
+        targets[i] = target;
 
         Vector2 goal;
         if (target) {
@@ -243,35 +240,52 @@ void DogWeapon::Update(Game& game, float dt) {
 
         Vector2 toGoal = Vector2Subtract(goal, dog.pos);
         float dist = Vector2Length(toGoal);
-        float stopDist = target ? target->Radius() + reach * 0.5f : 6.0f;
+        float stopDist = target ? target->Radius() + standoff : 6.0f;
+        if (target && dist > 0.001f) dog.facing = Vector2Scale(toGoal, 1.0f / dist);
         if (dist > stopDist) {
             Vector2 dir = Vector2Scale(toGoal, 1.0f / dist);
             // Sprint to catch up if far behind.
-            float speed = speed_ * (dist > 300.0f ? 1.8f : 1.0f);
-            dog.pos = Vector2Add(dog.pos, Vector2Scale(dir, fminf(speed * dt, dist - stopDist)));
+            float s = speed * (dist > 300.0f ? 1.8f : 1.0f);
+            dog.pos = Vector2Add(dog.pos, Vector2Scale(dir, fminf(s * dt, dist - stopDist)));
             dog.facing = dir;
-        }
-
-        if (target && dist <= target->Radius() + reach && dog.biteTimer <= 0.0f) {
-            dog.biteTimer = biteCooldown_;
-            dog.biteAnim = 0.15f;
-            const float damage = damage_ * game.DamageMultiplier();
-            Vector2 center = target->pos;
-            // Bite the target, plus splash on anything close to it.
-            for (Enemy& e : game.enemies) {
-                if (!e.alive) continue;
-                bool isTarget = &e == target;
-                if (!isTarget && Vector2Distance(e.pos, center) > biteRadius_ + e.Radius()) continue;
-                Vector2 knock = util::SafeNormalize(Vector2Subtract(e.pos, dog.pos));
-                if (game.DamageEnemy(e, damage, knock, 120.0f)) game.player.Heal(healPerKill_);
-            }
-            if (!target->alive) dog.targetId = 0;
         }
     }
 }
 
+DogWeapon::DogWeapon() : Weapon(WeaponId::Dog) {}
+
+void DogWeapon::Update(Game& game, float dt) {
+    pack_.EnsureCount(game.player.pos, dogCount_);
+    const float reach = 18.0f;
+    pack_.Steer(game, dt, speed_, reach * 0.5f, targets_);
+
+    for (size_t i = 0; i < pack_.dogs.size(); ++i) {
+        DogPack::Dog& dog = pack_.dogs[i];
+        dog.biteTimer -= dt * game.AttackSpeedMultiplier();
+        if (dog.biteAnim > 0.0f) dog.biteAnim -= dt;
+
+        Enemy* target = targets_[i];
+        if (!target || dog.biteTimer > 0.0f) continue;
+        if (Vector2Distance(dog.pos, target->pos) > target->Radius() + reach) continue;
+
+        dog.biteTimer = biteCooldown_;
+        dog.biteAnim = 0.15f;
+        const float damage = damage_ * game.DamageMultiplier();
+        Vector2 center = target->pos;
+        // Bite the target, plus splash on anything close to it.
+        for (Enemy& e : game.enemies) {
+            if (!e.alive) continue;
+            bool isTarget = &e == target;
+            if (!isTarget && Vector2Distance(e.pos, center) > biteRadius_ + e.Radius()) continue;
+            Vector2 knock = util::SafeNormalize(Vector2Subtract(e.pos, dog.pos));
+            if (game.DamageEnemy(e, damage, knock, 120.0f)) game.player.Heal(healPerKill_);
+        }
+        if (!target->alive) dog.targetId = 0;
+    }
+}
+
 void DogWeapon::Draw(const Game& /*game*/) const {
-    for (const Dog& d : dogs_) render::DrawDog(d.pos, d.facing, d.biteAnim > 0.0f);
+    for (const DogPack::Dog& d : pack_.dogs) render::DrawDog(d.pos, d.facing, d.biteAnim > 0.0f, render::DogStyle::Normal);
 }
 
 void DogWeapon::OnLevelUp(int newLevel) {
@@ -322,19 +336,22 @@ void LighterWeapon::OnLevelUp(int newLevel) {
 // Ruler
 // ---------------------------------------------------------------------------
 
-void RulerWeapon::Swipe(Game& game, Vector2 dir) {
-    const float damage = damage_ * game.DamageMultiplier();
-    const float halfArc = arc_ * 0.5f;
+void SweepArc(Game& game, Vector2 dir, float range, float arc, float damage, float knockback) {
+    const float halfArc = arc * 0.5f;
     for (Enemy& e : game.enemies) {
         if (!e.alive) continue;
         Vector2 to = Vector2Subtract(e.pos, game.player.pos);
         float dist = Vector2Length(to);
-        if (dist > range_ + e.Radius()) continue;
+        if (dist > range + e.Radius()) continue;
         Vector2 toDir = util::SafeNormalize(to, dir);
         // Enemies overlapping the player always get hit.
         if (dist > game.player.radius + e.Radius() && fabsf(Vector2Angle(dir, toDir)) > halfArc) continue;
-        game.DamageEnemy(e, damage, toDir, knockback_);
+        game.DamageEnemy(e, damage, toDir, knockback);
     }
+}
+
+void RulerWeapon::Swipe(Game& game, Vector2 dir) {
+    SweepArc(game, dir, range_, arc_, damage_ * game.DamageMultiplier(), knockback_);
 }
 
 void RulerWeapon::Update(Game& game, float dt) {
@@ -424,6 +441,14 @@ std::unique_ptr<Weapon> CreateWeapon(WeaponId id) {
         case WeaponId::Pencil: return std::make_unique<PencilWeapon>();
         case WeaponId::Ruler: return std::make_unique<RulerWeapon>();
         case WeaponId::Scissors: return std::make_unique<ScissorsWeapon>();
+        case WeaponId::Hellhound: return std::make_unique<HellhoundWeapon>();
+        case WeaponId::FighterJet: return std::make_unique<FighterJetWeapon>();
+        case WeaponId::MechPencil: return std::make_unique<MechPencilWeapon>();
+        case WeaponId::RunningScissors: return std::make_unique<RunningScissorsWeapon>();
+        case WeaponId::Yardstick: return std::make_unique<YardstickWeapon>();
+        case WeaponId::DevilDog: return std::make_unique<DevilDogWeapon>();
+        case WeaponId::AirRaid: return std::make_unique<AirRaidWeapon>();
+        case WeaponId::Expelled: return std::make_unique<ExpelledWeapon>();
         case WeaponId::Count: break;
     }
     return nullptr;

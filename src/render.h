@@ -3,6 +3,7 @@
 // All world drawing lives here so shapes can be swapped for sprites later
 // without touching gameplay code.
 
+#include "effect.h"
 #include "enemy.h"
 #include "player.h"
 #include "projectile.h"
@@ -14,14 +15,24 @@ inline constexpr Color kOutOfBoundsColor{38, 34, 44, 255};
 
 void DrawFloor(const Camera2D& camera);
 void DrawPlayer(const Player& player);
-void DrawEnemy(const Enemy& enemy);
+// `detentionMark` tags Detention's extra spawns (worth bonus XP with Principal's Yardstick).
+void DrawEnemy(const Enemy& enemy, bool detentionMark = false);
+void DrawEffect(const VisualEffect& effect);
 void DrawProjectile(const Projectile& projectile);
 void DrawXpStar(Vector2 pos, int value, float time);
 void DrawChest(Vector2 pos, float time);
 void DrawEnemyBullet(const EnemyBullet& bullet);
 
 // Weapon visuals.
-void DrawDog(Vector2 pos, Vector2 facing, bool biting);
+enum class DogStyle { Normal, Hellhound, Devil };
+void DrawDog(Vector2 pos, Vector2 facing, bool biting, DogStyle style);
+void DrawFlameCone(Vector2 origin, Vector2 dir, float range, float halfAngle, float time);
+// lifeFrac goes 1 -> 0 as the patch burns out.
+void DrawFirePatch(Vector2 pos, float radius, float lifeFrac);
+void DrawJet(Vector2 pos, Vector2 dir, float scale);
+// fuseFrac goes 1 -> 0 as the bomb falls.
+void DrawBomb(Vector2 pos, float fuseFrac);
+void DrawSliceSegment(Vector2 a, Vector2 b, float lifeFrac, float width);
 void DrawFlameAura(Vector2 center, float radius, float time);
 // progress goes 0 -> 1 over the swing.
 void DrawRulerSwing(Vector2 center, Vector2 dir, float range, float arc, float progress);

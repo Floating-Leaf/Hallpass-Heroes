@@ -117,7 +117,7 @@ void DrawRuledLines(Rectangle r, float spacing, Color color) {
 
 }  // namespace
 
-void DrawEnemy(const Enemy& enemy) {
+void DrawEnemy(const Enemy& enemy, bool detentionMark) {
     const EnemyDef& def = GetEnemyDef(enemy.type);
     const float s = enemy.size;
     Rectangle rect{enemy.pos.x - s * 0.5f, enemy.pos.y - s * 0.5f, s, s};
@@ -219,6 +219,12 @@ void DrawEnemy(const Enemy& enemy) {
                      Color{255, 230, 90, 255});
     }
 
+    if (detentionMark && enemy.detentionSpawn) {
+        // Purple "detention slip" corner: worth bonus XP.
+        Vector2 c{rect.x + 2, rect.y + s - 2};
+        DrawTriangle({c.x, c.y - 12}, c, {c.x + 12, c.y}, Color{200, 60, 200, 255});
+    }
+
     // Small HP bar once damaged (the boss gets a big one in the HUD instead).
     if (!enemy.IsBoss() && enemy.hp < enemy.maxHp) {
         float frac = fmaxf(0.0f, enemy.hp / enemy.maxHp);
@@ -284,6 +290,17 @@ void DrawProjectile(const Projectile& p) {
             DrawRectanglePro({p.pos.x, p.pos.y, 10, 3}, {5, 1.5f}, angle, Color{200, 205, 215, 255});
             break;
         }
+        case ProjectileKind::Lead: {
+            // Thin graphite streak.
+            Vector2 dir = util::SafeNormalize(p.vel);
+            DrawLineEx(Vector2Subtract(p.pos, Vector2Scale(dir, 9)), Vector2Add(p.pos, Vector2Scale(dir, 4)), 3.0f,
+                       Color{70, 70, 85, 255});
+            DrawCircleV(Vector2Add(p.pos, Vector2Scale(dir, 4)), 1.8f, Color{255, 215, 60, 255});
+            break;
+        }
+        case ProjectileKind::ScissorBlade:
+            DrawScissorBlade(p.pos, atan2f(p.vel.y, p.vel.x) + PI * 0.5f, p.radius);
+            break;
     }
 }
 
@@ -309,24 +326,134 @@ void DrawXpStar(Vector2 pos, int value, float time) {
     DrawStar(c, size, size * 0.45f, 0.0f, color);
 }
 
-void DrawDog(Vector2 pos, Vector2 facing, bool biting) {
-    const Color fur{170, 115, 65, 255};
-    const Color dark{90, 55, 30, 255};
+void DrawDog(Vector2 pos, Vector2 facing, bool biting, DogStyle style) {
+    Color fur{170, 115, 65, 255};
+    Color dark{90, 55, 30, 255};
+    float k = 1.0f;  // size scale
+    const char* label = "DOG";
+    if (style == DogStyle::Hellhound) {
+        fur = Color{60, 40, 40, 255};
+        dark = Color{230, 80, 30, 255};
+        k = 1.2f;
+        label = "HELLHOUND";
+    } else if (style == DogStyle::Devil) {
+        fur = Color{150, 25, 25, 255};
+        dark = Color{40, 15, 15, 255};
+        k = 1.9f;
+        label = "DEVIL DOG";
+    }
     Vector2 side{-facing.y, facing.x};
 
+    if (style == DogStyle::Devil) {
+        // Flamethrower pack: tank on the back with a nozzle.
+        Vector2 back = Vector2Subtract(pos, Vector2Scale(facing, 6.0f * k));
+        DrawRectanglePro({back.x, back.y, 14.0f * k, 9.0f * k}, {7.0f * k, 4.5f * k},
+                         atan2f(facing.y, facing.x) * RAD2DEG, Color{90, 95, 105, 255});
+        DrawCircleV(Vector2Add(back, Vector2Scale(side, 5.0f * k)), 3.0f * k, Color{230, 60, 30, 255});
+    }
+
     // Tail, body, head.
-    DrawLineEx(Vector2Subtract(pos, Vector2Scale(facing, 10)), Vector2Subtract(pos, Vector2Scale(facing, 18)), 3.0f,
-               dark);
-    DrawCircleV(pos, 11.0f, fur);
-    Vector2 head = Vector2Add(pos, Vector2Scale(facing, 11.0f));
-    DrawCircleV(head, 8.0f, fur);
-    DrawCircleV(Vector2Add(head, Vector2Scale(side, 6.0f)), 3.5f, dark);   // ear
-    DrawCircleV(Vector2Subtract(head, Vector2Scale(side, 6.0f)), 3.5f, dark);
-    DrawCircleV(Vector2Add(head, Vector2Scale(facing, 6.0f)), 2.5f, BLACK);  // nose
-    if (biting) {
+    DrawLineEx(Vector2Subtract(pos, Vector2Scale(facing, 10 * k)), Vector2Subtract(pos, Vector2Scale(facing, 18 * k)),
+               3.0f * k, dark);
+    DrawCircleV(pos, 11.0f * k, fur);
+    Vector2 head = Vector2Add(pos, Vector2Scale(facing, 11.0f * k));
+    DrawCircleV(head, 8.0f * k, fur);
+    DrawCircleV(Vector2Add(head, Vector2Scale(side, 6.0f * k)), 3.5f * k, dark);  // ear
+    DrawCircleV(Vector2Subtract(head, Vector2Scale(side, 6.0f * k)), 3.5f * k, dark);
+    DrawCircleV(Vector2Add(head, Vector2Scale(facing, 6.0f * k)), 2.5f * k, BLACK);  // nose
+    if (style != DogStyle::Normal) {
+        // Glowing eyes.
+        Vector2 eye = Vector2Add(head, Vector2Scale(facing, 2.0f * k));
+        DrawCircleV(Vector2Add(eye, Vector2Scale(side, 3.0f * k)), 1.6f * k, YELLOW);
+        DrawCircleV(Vector2Subtract(eye, Vector2Scale(side, 3.0f * k)), 1.6f * k, YELLOW);
+    }
+    if (biting && style == DogStyle::Normal) {
         DrawCircleLinesV(Vector2Add(head, Vector2Scale(facing, 10.0f)), 9.0f, WHITE);
     }
-    DrawTextCentered("DOG", {pos.x, pos.y - 20}, 10, dark);
+    DrawTextCentered(label, {pos.x, pos.y - 20 * k}, 10, dark);
+}
+
+void DrawFlameCone(Vector2 origin, Vector2 dir, float range, float halfAngle, float time) {
+    float baseDeg = atan2f(dir.y, dir.x) * RAD2DEG;
+    float halfDeg = halfAngle * RAD2DEG;
+    float flicker = 1.0f + 0.08f * sinf(time * 30.0f);
+    DrawCircleSector(origin, range * flicker, baseDeg - halfDeg, baseDeg + halfDeg, 16, Color{255, 110, 30, 90});
+    DrawCircleSector(origin, range * 0.65f * flicker, baseDeg - halfDeg * 0.7f, baseDeg + halfDeg * 0.7f, 12,
+                     Color{255, 200, 60, 120});
+    // A few licking blobs along the cone.
+    for (int i = 0; i < 5; ++i) {
+        float t = fmodf(time * 3.0f + i * 0.2f, 1.0f);
+        float a = (baseDeg + sinf(time * 13.0f + i * 2.1f) * halfDeg * 0.6f) * DEG2RAD;
+        Vector2 p = Vector2Add(origin, Vector2Scale(util::FromAngle(a), range * t));
+        DrawCircleV(p, 4.0f + 8.0f * t, Color{255, 150, 40, static_cast<unsigned char>(200 * (1.0f - t))});
+    }
+}
+
+void DrawFirePatch(Vector2 pos, float radius, float lifeFrac) {
+    unsigned char a = static_cast<unsigned char>(70 * lifeFrac);
+    DrawCircleV(pos, radius * (0.6f + 0.4f * lifeFrac), Color{255, 100, 20, a});
+    DrawCircleV(pos, radius * 0.45f * lifeFrac, Color{255, 200, 70, a});
+}
+
+void DrawJet(Vector2 pos, Vector2 dir, float scale) {
+    Vector2 side{-dir.y, dir.x};
+    float r = 18.0f * scale;
+    Vector2 nose = Vector2Add(pos, Vector2Scale(dir, r));
+    Vector2 tail = Vector2Subtract(pos, Vector2Scale(dir, r * 0.7f));
+    Vector2 wingL = Vector2Add(Vector2Subtract(pos, Vector2Scale(dir, r * 0.3f)), Vector2Scale(side, r * 0.95f));
+    Vector2 wingR = Vector2Subtract(Vector2Subtract(pos, Vector2Scale(dir, r * 0.3f)), Vector2Scale(side, r * 0.95f));
+    const Color body{110, 160, 240, 255};
+    const Color edge{30, 50, 100, 255};
+    // Shadow, then the paper jet (both windings for raylib).
+    Vector2 sh{8.0f * scale, 10.0f * scale};
+    DrawTriangle(Vector2Add(nose, sh), Vector2Add(wingL, sh), Vector2Add(wingR, sh), Color{0, 0, 0, 50});
+    DrawTriangle(Vector2Add(nose, sh), Vector2Add(wingR, sh), Vector2Add(wingL, sh), Color{0, 0, 0, 50});
+    DrawTriangle(nose, wingL, wingR, body);
+    DrawTriangle(nose, wingR, wingL, body);
+    DrawLineEx(nose, tail, 2.0f, edge);
+    DrawLineEx(nose, wingL, 1.5f, edge);
+    DrawLineEx(nose, wingR, 1.5f, edge);
+    // Afterburner.
+    DrawCircleV(Vector2Subtract(tail, Vector2Scale(dir, 3.0f * scale)), 3.5f * scale, Color{255, 170, 60, 220});
+}
+
+void DrawBomb(Vector2 pos, float fuseFrac) {
+    // A pencil falling point-first: shadow grows as it nears the ground.
+    float shadow = 4.0f + 10.0f * (1.0f - fuseFrac);
+    DrawEllipse(static_cast<int>(pos.x), static_cast<int>(pos.y), shadow, shadow * 0.5f, Color{0, 0, 0, 70});
+    float lift = 40.0f * fuseFrac;
+    Vector2 p{pos.x, pos.y - lift};
+    DrawRectanglePro({p.x, p.y, 6, 20}, {3, 20}, 0.0f, Color{250, 200, 40, 255});
+    DrawTriangle({p.x - 3, p.y}, {p.x, p.y + 6}, {p.x + 3, p.y}, Color{60, 50, 40, 255});
+    DrawCircleV({p.x, p.y - 20}, 3.0f, Color{240, 140, 160, 255});
+}
+
+void DrawSliceSegment(Vector2 a, Vector2 b, float lifeFrac, float width) {
+    unsigned char alpha = static_cast<unsigned char>(200 * lifeFrac);
+    DrawLineEx(a, b, width * 0.9f, Color{240, 80, 120, static_cast<unsigned char>(alpha * 0.35f)});
+    DrawLineEx(a, b, 3.0f, Color{230, 235, 245, alpha});
+}
+
+void DrawEffect(const VisualEffect& fx) {
+    float t = fx.Progress();
+    switch (fx.kind) {
+        case EffectKind::Explosion: {
+            float r = fx.radius * (0.4f + 0.6f * t);
+            unsigned char a = static_cast<unsigned char>(220 * (1.0f - t));
+            DrawCircleV(fx.pos, r, Color{255, 110, 30, static_cast<unsigned char>(a * 0.7f)});
+            DrawCircleV(fx.pos, r * 0.6f, Color{255, 220, 90, a});
+            DrawCircleLinesV(fx.pos, r, Color{120, 40, 20, a});
+            break;
+        }
+        case EffectKind::Shockwave: {
+            float r = fx.radius * t;
+            unsigned char a = static_cast<unsigned char>(230 * (1.0f - t));
+            DrawRing(fx.pos, fmaxf(0.0f, r - 18.0f), r, 0.0f, 360.0f, 64, Color{255, 90, 200, a});
+            DrawRing(fx.pos, fmaxf(0.0f, r - 40.0f), fmaxf(0.0f, r - 18.0f), 0.0f, 360.0f, 64,
+                     Color{255, 255, 255, static_cast<unsigned char>(a * 0.4f)});
+            break;
+        }
+    }
 }
 
 void DrawFlameAura(Vector2 center, float radius, float time) {

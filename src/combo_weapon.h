@@ -1,0 +1,250 @@
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "weapon.h"
+
+// Combos (evolutions) and ultimates (final evolutions). Each is a single-level
+// weapon that replaces its ingredients in one slot. Ultimates reuse the combo
+// classes they are built from, so they keep everything the combo did.
+
+// Burning ground left behind by fire dogs. Ignites enemies standing in it.
+class FireTrail {
+public:
+    void Drop(Vector2 pos, float radius, float life);
+    void Update(Game& game, float dt, float damage, float burnDps);
+    void Draw() const;
+
+private:
+    struct Patch {
+        Vector2 pos;
+        float radius;
+        float life;
+        float maxLife;
+    };
+    std::vector<Patch> patches_;
+    float tick_ = 0.0f;
+};
+
+// Chain-reaction fireballs: each kill can spawn another blast, up to a depth.
+class ChainBlasts {
+public:
+    void Queue(Vector2 pos, int depth) { queue_.push_back({pos, depth}); }
+    // Detonates everything queued, including chains triggered this frame.
+    // Returns how many enemies were killed.
+    int Detonate(Game& game, float radius, float damage, int maxDepth);
+
+private:
+    struct Pending {
+        Vector2 pos;
+        int depth;
+    };
+    std::vector<Pending> queue_;
+};
+
+// Dog (max) + Lighter: fire-breathing hounds that leave burning trails.
+class HellhoundWeapon : public Weapon {
+public:
+    HellhoundWeapon() : Weapon(WeaponId::Hellhound) {}
+    void Update(Game& game, float dt) override;
+    void Draw(const Game& game) const override;
+    void DrawUnder(const Game& game) const override;
+
+private:
+    DogPack pack_;
+    std::vector<Enemy*> targets_;
+    FireTrail trail_;
+    float flameTimer_ = 0.0f;
+    float time_ = 0.0f;
+
+    static constexpr int kHounds = 2;
+    static constexpr float kSpeed = 430.0f;
+    static constexpr float kFlameRange = 150.0f;
+    static constexpr float kFlameHalfAngle = 0.5f;  // radians
+    static constexpr float kFlameTick = 0.15f;
+    static constexpr float kFlameDamage = 10.0f;
+    static constexpr float kBurnDps = 14.0f;
+    static constexpr float kHealPerKill = 1.5f;
+};
+
+// Paper Plane (max) + Stapler: jets circle the screen strafing with staples.
+class FighterJetWeapon : public Weapon {
+public:
+    FighterJetWeapon() : Weapon(WeaponId::FighterJet) {}
+    void Update(Game& game, float dt) override;
+    void Draw(const Game& game) const override;
+
+private:
+    Vector2 JetPos(const Game& game, int i) const;
+    Vector2 JetDir(int i) const;
+
+    float angle_ = 0.0f;
+    float clock_ = 0.0f;
+    float fireTimer_[4] = {0.0f, 0.03f, 0.06f, 0.09f};
+    HitCooldowns hits_;
+
+    static constexpr int kJets = 4;
+    static constexpr float kOrbitRadius = 290.0f;
+    static constexpr float kOrbitSpeed = 1.3f;  // rad/s
+    static constexpr float kFireInterval = 0.12f;
+    static constexpr float kStapleDamage = 10.0f;
+    static constexpr float kRamDamage = 18.0f;
+};
+
+// Pencil (max) + Sharpener: constant stream of lead.
+class MechPencilWeapon : public Weapon {
+public:
+    MechPencilWeapon() : Weapon(WeaponId::MechPencil) {}
+    void Update(Game& game, float dt) override;
+
+private:
+    float timer_ = 0.0f;
+    int nextTarget_ = 0;
+
+    static constexpr float kInterval = 0.07f;
+    static constexpr float kDamage = 15.0f;
+    static constexpr float kSpeed = 850.0f;
+    static constexpr float kRange = 600.0f;
+};
+
+// Scissors (max) + Hall Pass: max-level orbiting blades, and every dash flings
+// a spiral of blades and leaves a slicing trail.
+class RunningScissorsWeapon : public Weapon {
+public:
+    RunningScissorsWeapon();
+    void Update(Game& game, float dt) override;
+    void Draw(const Game& game) const override;
+    void DrawUnder(const Game& game) const override;
+
+private:
+    struct TrailPoint {
+        Vector2 pos;
+        float life;
+    };
+    std::unique_ptr<Weapon> orbit_;  // a maxed Scissors
+    std::vector<TrailPoint> trail_;
+    HitCooldowns trailHits_;
+    float clock_ = 0.0f;
+    bool wasDashing_ = false;
+
+    static constexpr int kSpiralBlades = 16;
+    static constexpr float kBladeDamage = 22.0f;
+    static constexpr float kTrailDamage = 16.0f;
+    static constexpr float kTrailLife = 1.4f;
+    static constexpr float kTrailWidth = 22.0f;
+};
+
+// Ruler (max) + Detention: giant screen-wide sweeps (front, then back).
+// Detention's extra spawns drop bonus XP (handled in Game).
+class YardstickWeapon : public Weapon {
+public:
+    YardstickWeapon() : Weapon(WeaponId::Yardstick) {}
+    void Update(Game& game, float dt) override;
+    void Draw(const Game& game) const override;
+
+private:
+    float timer_ = 0.6f;
+    float swingAnim_ = 0.0f;
+    Vector2 swingDir_{1.0f, 0.0f};
+    bool flip_ = false;
+
+    static constexpr float kCooldown = 2.0f;
+    static constexpr float kRange = 620.0f;
+    static constexpr float kArc = 3.3f;  // radians (~190 degrees)
+    static constexpr float kDamage = 42.0f;
+    static constexpr float kKnockback = 750.0f;
+    static constexpr float kSwingTime = 0.3f;
+};
+
+// Hellhound + Backpack (max): a berserk dog with a flamethrower pack charges
+// across the screen. Kills explode in fireballs that chain. The hounds stay.
+class DevilDogWeapon : public Weapon {
+public:
+    DevilDogWeapon();
+    void Update(Game& game, float dt) override;
+    void Draw(const Game& game) const override;
+    void DrawUnder(const Game& game) const override;
+
+private:
+    void StartCharge(Game& game);
+    void OnKill(Vector2 at) { blasts_.Queue(at, 0); }
+
+    HellhoundWeapon hounds_;
+    FireTrail trail_;
+    ChainBlasts blasts_;
+    HitCooldowns hits_;
+    Vector2 pos_{0.0f, 0.0f};
+    Vector2 dir_{1.0f, 0.0f};
+    float chargeTime_ = 0.0f;  // > 0 while charging
+    float restTime_ = 0.3f;    // pause between charges
+    float auraTimer_ = 0.0f;
+    float trailTimer_ = 0.0f;
+    float clock_ = 0.0f;
+    bool placed_ = false;
+
+    static constexpr float kChargeSpeed = 950.0f;
+    static constexpr float kBodyRadius = 30.0f;
+    static constexpr float kChargeDamage = 45.0f;
+    static constexpr float kAuraRadius = 75.0f;
+    static constexpr float kAuraDamage = 8.0f;
+    static constexpr float kBlastRadius = 75.0f;
+    static constexpr float kBlastDamage = 35.0f;
+    static constexpr int kMaxChain = 3;
+};
+
+// Fighter Jet + Mechanical Pencil Minigun: the jets keep strafing, the minigun
+// keeps firing, and every few seconds bombers drop rows of exploding pencils.
+class AirRaidWeapon : public Weapon {
+public:
+    AirRaidWeapon();
+    void Update(Game& game, float dt) override;
+    void Draw(const Game& game) const override;
+
+private:
+    struct Bomber {
+        Vector2 start;
+        Vector2 dir;
+        float traveled;
+        float nextDrop;
+    };
+    struct Bomb {
+        Vector2 pos;
+        float fuse;
+    };
+    void StartRun(Game& game);
+
+    std::unique_ptr<Weapon> jets_;
+    std::unique_ptr<Weapon> minigun_;
+    std::vector<Bomber> bombers_;
+    std::vector<Bomb> bombs_;
+    float runTimer_ = 1.5f;
+
+    static constexpr float kRunInterval = 3.5f;
+    static constexpr float kRunLength = 1300.0f;
+    static constexpr float kBomberSpeed = 1100.0f;
+    static constexpr float kDropSpacing = 55.0f;
+    static constexpr float kFuse = 0.35f;
+    static constexpr float kBombRadius = 68.0f;
+    static constexpr float kBombDamage = 50.0f;
+};
+
+// Running with Scissors + Principal's Yardstick: both keep working, and every
+// dash is a screen-clearing charge that deletes elites outright.
+class ExpelledWeapon : public Weapon {
+public:
+    ExpelledWeapon();
+    void Update(Game& game, float dt) override;
+    void Draw(const Game& game) const override;
+    void DrawUnder(const Game& game) const override;
+
+private:
+    std::unique_ptr<Weapon> scissors_;
+    std::unique_ptr<Weapon> yardstick_;
+    bool wasDashing_ = false;
+
+    static constexpr float kClearRadius = 780.0f;
+    static constexpr float kClearDamage = 140.0f;
+    static constexpr float kBossDamage = 400.0f;
+    static constexpr float kKnockback = 900.0f;
+};

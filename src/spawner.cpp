@@ -70,18 +70,21 @@ EnemyType Spawner::PickType(float runTime) const {
 
 void Spawner::SpawnWave(Game& game) {
     int count = WaveSize(game.runTime);
+    // Share of spawns that only happen because of Detention's extra spawn rate.
+    const float detentionShare = 1.0f - 1.0f / game.SpawnRateMultiplier();
     for (int i = 0; i < count; ++i) {
         Vector2 pos = PickSpawnPoint(game.player.pos);
         EnemyType type = PickType(game.runTime);
+        const bool detention = util::RandFloat(0.0f, 1.0f) < detentionShare;
         if (type == EnemyType::PopQuiz) {
             // Pop Quizzes arrive as a pack.
             int pack = util::RandInt(4, 6);
             for (int j = 0; j < pack; ++j) {
                 Vector2 offset{util::RandFloat(-40.0f, 40.0f), util::RandFloat(-40.0f, 40.0f)};
-                game.SpawnEnemy(type, Vector2Add(pos, offset));
+                game.SpawnEnemy(type, Vector2Add(pos, offset), detention);
             }
         } else {
-            game.SpawnEnemy(type, pos);
+            game.SpawnEnemy(type, pos, detention);
         }
     }
 }
