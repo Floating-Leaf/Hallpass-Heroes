@@ -17,5 +17,8 @@ void DrawLevelUp(const Game& game);
 // Screen rect of level-up card `index` out of `count` (shared by drawing and mouse input).
 Rectangle LevelUpCardRect(int index, int count);
 void DrawGameOver(const Game& game);
+void DrawVictory(const Game& game);
+// Edge-of-screen arrows pointing at off-screen chests, elites and the boss.
+void DrawOffscreenMarkers(const Game& game);
 
 }  // namespace ui

@@ -100,21 +100,114 @@ void DrawPlayer(const Player& player) {
     DrawTextCentered("ME", {player.pos.x, player.pos.y - player.radius - 10}, 10, Color{30, 40, 70, 255});
 }
 
+namespace {
+
+// Largest font size (up to `maxSize`) that fits `text` inside `width`.
+int FitFontSize(const char* text, int maxSize, float width) {
+    int fs = maxSize;
+    while (fs > 8 && MeasureText(text, fs) > width) --fs;
+    return fs;
+}
+
+void DrawRuledLines(Rectangle r, float spacing, Color color) {
+    for (float ly = r.y + r.height * 0.3f; ly < r.y + r.height - 3; ly += spacing) {
+        DrawLineV({r.x + 3, ly}, {r.x + r.width - 3, ly}, color);
+    }
+}
+
+}  // namespace
+
 void DrawEnemy(const Enemy& enemy) {
     const EnemyDef& def = GetEnemyDef(enemy.type);
     const float s = enemy.size;
     Rectangle rect{enemy.pos.x - s * 0.5f, enemy.pos.y - s * 0.5f, s, s};
+    const Color outline{60, 60, 70, 255};
+    const Color ruled{150, 180, 220, 255};
+    const Color redInk{200, 40, 40, 255};
 
     Color fill = def.color;
-    if (enemy.IsBurning()) fill = Color{255, 200, 150, 255};
+    if (enemy.IsBurning()) fill = ColorLerp(fill, Color{255, 150, 80, 255}, 0.45f);
     if (enemy.hitFlash > 0.0f) fill = Color{255, 120, 120, 255};
-    DrawRectangleRec(rect, fill);
-    // Ruled lines so it reads as paper.
-    for (float ly = rect.y + s * 0.3f; ly < rect.y + s - 3; ly += s * 0.22f) {
-        DrawLineV({rect.x + 3, ly}, {rect.x + s - 3, ly}, Color{150, 180, 220, 255});
+
+    Color labelColor = redInk;
+    float labelYOffset = 0.0f;
+
+    switch (enemy.type) {
+        case EnemyType::Worksheet:
+            DrawRectangleRec(rect, fill);
+            DrawRuledLines(rect, s * 0.22f, ruled);
+            DrawRectangleLinesEx(rect, 2.0f, outline);
+            break;
+
+        case EnemyType::PopQuiz:
+            // Sticky-note yellow with a big red question mark behind the label.
+            DrawRectangleRec(rect, fill);
+            DrawRectangleLinesEx(rect, 2.0f, Color{160, 120, 20, 255});
+            labelColor = Color{170, 30, 30, 255};
+            break;
+
+        case EnemyType::Textbook: {
+            DrawRectangleRec(rect, fill);
+            // Spine on the left, page edges on the right.
+            DrawRectangleRec({rect.x, rect.y, s * 0.18f, s}, Color{100, 35, 30, 255});
+            DrawRectangleRec({rect.x + s - 6, rect.y + 3, 4, s - 6}, Color{240, 235, 215, 255});
+            DrawRectangleLinesEx(rect, 2.5f, Color{50, 20, 20, 255});
+            labelColor = Color{250, 220, 120, 255};
+            break;
+        }
+
+        case EnemyType::Essay: {
+            DrawRectangleRec(rect, fill);
+            DrawRuledLines(rect, s * 0.12f, ruled);
+            // Folded corner.
+            Vector2 tr{rect.x + s, rect.y};
+            DrawTriangle({tr.x - 10, tr.y}, {tr.x - 10, tr.y + 10}, {tr.x, tr.y + 10}, Color{190, 200, 220, 255});
+            DrawRectangleLinesEx(rect, 2.0f, outline);
+            labelYOffset = -s * 0.18f;
+            break;
+        }
+
+        case EnemyType::Page:
+            DrawRectangleRec(rect, fill);
+            DrawRuledLines(rect, s * 0.3f, ruled);
+            DrawRectangleLinesEx(rect, 1.5f, outline);
+            labelColor = Color{120, 120, 140, 255};
+            break;
+
+        case EnemyType::GroupProject: {
+            // Manila folder with a tab; pulsing gold outline marks it as elite.
+            float pulse = 0.5f + 0.5f * sinf(static_cast<float>(GetTime()) * 5.0f);
+            DrawRectangleRec({rect.x + 6, rect.y - 10, s * 0.4f, 12}, fill);
+            DrawRectangleRec(rect, fill);
+            DrawLineEx({rect.x, rect.y + s * 0.25f}, {rect.x + s, rect.y + s * 0.25f}, 2.0f, Color{190, 110, 40, 255});
+            DrawRectangleLinesEx({rect.x - 4, rect.y - 4, s + 8, s + 8}, 3.0f,
+                                 ColorAlpha(Color{255, 215, 60, 255}, 0.5f + 0.5f * pulse));
+            DrawRectangleLinesEx(rect, 2.0f, Color{120, 60, 20, 255});
+            labelColor = Color{80, 40, 10, 255};
+            DrawTextCentered("ELITE", {enemy.pos.x, rect.y - 22}, 14, Color{255, 215, 60, 255});
+            break;
+        }
+
+        case EnemyType::FinalExam: {
+            // Giant test paper: red header band, ruled lines, a big red "F".
+            DrawRectangleRec({rect.x + 8, rect.y + 8, s, s}, Color{0, 0, 0, 60});  // shadow
+            DrawRectangleRec(rect, fill);
+            DrawRectangleRec({rect.x, rect.y, s, s * 0.22f}, Color{190, 30, 40, 255});
+            DrawRuledLines({rect.x, rect.y + s * 0.15f, s, s * 0.85f}, s * 0.08f, ruled);
+            DrawCircleLinesV({rect.x + s * 0.78f, rect.y + s * 0.62f}, s * 0.14f, redInk);
+            DrawTextCentered("F", {rect.x + s * 0.78f, rect.y + s * 0.62f}, static_cast<int>(s * 0.2f), redInk);
+            DrawRectangleLinesEx(rect, 4.0f, Color{120, 20, 30, 255});
+            labelColor = RAYWHITE;
+            labelYOffset = -s * 0.39f;
+            break;
+        }
+
+        case EnemyType::Count:
+            break;
     }
-    DrawRectangleLinesEx(rect, 2.0f, Color{60, 60, 70, 255});
-    DrawTextCentered(def.label, enemy.pos, static_cast<int>(s * 0.4f), Color{200, 40, 40, 255});
+
+    int fs = FitFontSize(def.label, static_cast<int>(s * 0.4f), s - 6);
+    DrawTextCentered(def.label, {enemy.pos.x, enemy.pos.y + labelYOffset}, fs, labelColor);
 
     if (enemy.IsBurning()) {
         // Little flame licking the top edge.
@@ -126,13 +219,34 @@ void DrawEnemy(const Enemy& enemy) {
                      Color{255, 230, 90, 255});
     }
 
-    // Small HP bar once damaged.
-    if (enemy.hp < enemy.maxHp) {
+    // Small HP bar once damaged (the boss gets a big one in the HUD instead).
+    if (!enemy.IsBoss() && enemy.hp < enemy.maxHp) {
         float frac = fmaxf(0.0f, enemy.hp / enemy.maxHp);
-        Rectangle bar{rect.x, rect.y - 6, s, 3};
+        Rectangle bar{rect.x, rect.y - 6, s, enemy.IsElite() ? 5.0f : 3.0f};
         DrawRectangleRec(bar, Color{60, 20, 20, 200});
         DrawRectangleRec({bar.x, bar.y, bar.width * frac, bar.height}, Color{230, 60, 60, 255});
     }
+}
+
+void DrawChest(Vector2 pos, float time) {
+    float bob = sinf(time * 3.0f) * 3.0f;
+    Rectangle body{pos.x - 18, pos.y - 10 + bob, 36, 24};
+    // Glow so it is easy to spot.
+    DrawCircleV({pos.x, pos.y + bob}, 34.0f + 4.0f * sinf(time * 5.0f), Color{255, 220, 80, 50});
+    DrawRectangleRec(body, Color{150, 95, 45, 255});
+    DrawRectangleRec({body.x, body.y - 8, body.width, 10}, Color{175, 115, 55, 255});  // lid
+    DrawRectangleLinesEx({body.x, body.y - 8, body.width, body.height + 8}, 2.0f, Color{80, 45, 20, 255});
+    DrawRectangleRec({pos.x - 4, body.y - 2, 8, 9}, GOLD);  // latch
+    DrawStar({pos.x, body.y - 22}, 7.0f, 3.0f, time, GOLD);
+    DrawTextCentered("FREE LV", {pos.x, body.y + body.height + 10}, 12, Color{120, 70, 20, 255});
+}
+
+void DrawEnemyBullet(const EnemyBullet& b) {
+    // Crumpled paper ball with a red ink mark.
+    DrawPoly(b.pos, 6, b.radius + 1.5f, b.spin * RAD2DEG, Color{120, 20, 30, 255});
+    DrawPoly(b.pos, 6, b.radius, b.spin * RAD2DEG, Color{250, 245, 235, 255});
+    Vector2 d = Vector2Scale(util::FromAngle(b.spin), b.radius * 0.5f);
+    DrawLineEx(Vector2Subtract(b.pos, d), Vector2Add(b.pos, d), 2.0f, Color{200, 40, 40, 255});
 }
 
 void DrawProjectile(const Projectile& p) {

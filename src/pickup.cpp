@@ -70,3 +70,19 @@ int UpdateXpStars(Game& game, float dt) {
                        game.xpStars.end());
     return collected;
 }
+
+int UpdateChests(Game& game) {
+    int opened = 0;
+    for (Chest& c : game.chests) {
+        if (!c.alive) continue;
+        float touch = game.player.radius + 20.0f;
+        if (Vector2DistanceSqr(c.pos, game.player.pos) <= touch * touch) {
+            c.alive = false;
+            ++opened;
+        }
+    }
+    game.chests.erase(
+        std::remove_if(game.chests.begin(), game.chests.end(), [](const Chest& c) { return !c.alive; }),
+        game.chests.end());
+    return opened;
+}

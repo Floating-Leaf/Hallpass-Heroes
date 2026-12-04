@@ -18,6 +18,7 @@ enum class GameState {
     Paused,
     LevelUp,
     GameOver,
+    Victory,
 };
 
 // Owns the whole run: player, enemies, projectiles, weapons and the camera.
@@ -34,6 +35,14 @@ public:
     std::vector<Enemy*> FindNearestEnemies(Vector2 from, float maxRange, int maxCount);
     // Returns true if this hit killed the enemy.
     bool DamageEnemy(Enemy& enemy, float damage, Vector2 knockDir, float knockForce);
+    Enemy* FindEnemyById(int id);
+    const Enemy* FindBoss() const;
+    bool IsBossAlive() const { return FindBoss() != nullptr; }
+
+    // Queues an enemy; it joins the field at the end of the frame so systems
+    // iterating `enemies` are never invalidated. Regular enemies respect the cap.
+    void SpawnEnemy(EnemyType type, Vector2 pos);
+    void SpawnEnemyBullet(Vector2 pos, Vector2 vel, float damage);
 
     // --- Items ----------------------------------------------------------------
     Weapon* FindWeapon(WeaponId id) const;
@@ -51,7 +60,9 @@ public:
     Player player;
     std::vector<Enemy> enemies;
     std::vector<Projectile> projectiles;
+    std::vector<EnemyBullet> enemyBullets;
     std::vector<XpStar> xpStars;
+    std::vector<Chest> chests;
     std::vector<std::unique_ptr<Weapon>> weapons;
     std::array<int, kPassiveCount> passiveLevels{};  // 0 = not owned
     Spawner spawner;
@@ -65,8 +76,11 @@ public:
 
     float runTime = 0.0f;  // seconds survived
     int kills = 0;
+    bool bossDefeated = false;
 
 private:
+    std::vector<Enemy> pendingEnemies_;
+
     void UpdatePlaying(float dt);
     void UpdateLevelUp(float dt);
     void ApplyPassiveStats();
