@@ -20,6 +20,7 @@ struct EnemyDef {
     float size;          // side length of the square body
     float contactDps;    // damage per second while touching the player
     float knockbackResist;  // 0 = full knockback, 1 = immune
+    int xpValue;         // gold stars dropped on death
     Color color;
 };
 
@@ -37,9 +38,19 @@ struct Enemy {
     float contactDps = 0.0f;
     float knockbackResist = 0.0f;
     float hitFlash = 0.0f;  // > 0 right after taking damage
+    float burnTimer = 0.0f; // seconds of burning left
+    float burnDps = 0.0f;
+    float burnTick = 0.0f;  // time until the next burn damage tick
+    int xpValue = 1;
     bool alive = true;
 
     float Radius() const { return size * 0.5f; }
+    bool IsBurning() const { return burnTimer > 0.0f; }
+    // Sets the enemy on fire; keeps the stronger burn if already burning.
+    void Ignite(float dps, float duration) {
+        if (dps > burnDps || burnTimer <= 0.0f) burnDps = dps;
+        if (duration > burnTimer) burnTimer = duration;
+    }
 };
 
 Enemy MakeEnemy(EnemyType type, Vector2 pos, float hpMultiplier, int id);

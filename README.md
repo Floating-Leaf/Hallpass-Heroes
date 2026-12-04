@@ -10,7 +10,18 @@ You are a student swarmed by homework. Move around, your weapons fire on their o
 | WASD / Arrow keys | Move |
 | Space | Hall Pass dash (once owned) |
 | Esc | Pause / resume |
+| 1 / 2 / 3, arrows + Enter, or mouse | Pick a level-up card |
 | Enter | Restart after Game Over |
+
+## How to play
+
+Enemies drop gold stars. Walk near them to pull them in and gain XP. Each level
+up pauses the game and offers 3 random cards: a new weapon, a new passive, or an
+upgrade to something you own. You have 5 weapon slots (6 with Backpack) and 4
+passive slots. Every item maxes at level 5.
+
+**Weapons:** Paper Plane, Stapler, Dog, Lighter, Pencil, Ruler, Scissors.
+**Passives:** Backpack, Sharpener, Hall Pass (dash), Detention (cursed).
 
 ## Building on Windows
 
@@ -69,7 +80,9 @@ every build. Missing files are skipped, so the game runs without them.
 | `src/player.*` | Player movement, HP, knockback |
 | `src/enemy.*` | Enemy types, movement, crowd separation, contact damage |
 | `src/spawner.*` | Off-screen spawning and difficulty ramp |
-| `src/weapon.*` | Weapon base class and weapons |
+| `src/weapon.*` | Weapon base class and all 7 weapons |
+| `src/items.*` | Item catalogue: names, descriptions, level-up text |
+| `src/pickup.*` | Gold star (XP) drops and magnet pickup |
 | `src/projectile.*` | Projectile movement and hits |
 | `src/render.*` | All world drawing (swap shapes for sprites here) |
 | `src/ui.*` | HUD and overlay screens |
@@ -78,7 +91,7 @@ every build. Missing files are skipped, so the game runs without them.
 ## Progress
 
 - [x] Stage 1: window, player movement, camera, Worksheet enemy, Pencil weapon, HP, game over
-- [ ] Stage 2: XP, leveling, level-up picker, all weapons and passives
+- [x] Stage 2: XP, leveling, level-up picker, all weapons and passives
 - [ ] Stage 3: all enemy types, spawn ramping, boss, win screen
 - [ ] Stage 4: combos and ultimates
 - [ ] Stage 5: title/pause/stats screens, sound, visual polish

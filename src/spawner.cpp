@@ -46,7 +46,7 @@ int Spawner::WaveSize(float runTime) {
 }
 
 void Spawner::Update(Game& game, float dt) {
-    timer_ -= dt;
+    timer_ -= dt * game.SpawnRateMultiplier();
     if (timer_ > 0.0f) return;
     timer_ += SpawnInterval(game.runTime);
 

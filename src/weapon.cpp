@@ -1,8 +1,9 @@
 #include "weapon.h"
 
-#include <vector>
+#include <cmath>
 
 #include "game.h"
+#include "render.h"
 #include "util.h"
 
 void Weapon::LevelUp() {
@@ -10,6 +11,27 @@ void Weapon::LevelUp() {
     ++level_;
     OnLevelUp(level_);
 }
+
+bool HitCooldowns::TryHit(int enemyId, float now, float cooldown) {
+    auto it = readyAt_.find(enemyId);
+    if (it != readyAt_.end() && now < it->second) return false;
+    readyAt_[enemyId] = now + cooldown;
+    return true;
+}
+
+void HitCooldowns::Prune(float now) {
+    for (auto it = readyAt_.begin(); it != readyAt_.end();) {
+        if (now >= it->second) it = readyAt_.erase(it);
+        else ++it;
+    }
+}
+
+namespace {
+
+// Direction the player is moving, or the last direction they moved in.
+Vector2 AimDirection(const Game& game) { return game.player.facing; }
+
+}  // namespace
 
 // ---------------------------------------------------------------------------
 // Pencil
@@ -60,10 +82,301 @@ void PencilWeapon::OnLevelUp(int newLevel) {
 }
 
 // ---------------------------------------------------------------------------
+// Paper Plane
+// ---------------------------------------------------------------------------
+
+void PaperPlaneWeapon::Update(Game& game, float dt) {
+    timer_ -= dt * game.AttackSpeedMultiplier();
+    if (timer_ > 0.0f) return;
+    timer_ = cooldown_;
+
+    Vector2 aim = AimDirection(game);
+    const float spread = 0.2f;
+    for (int i = 0; i < count_; ++i) {
+        float offset = (static_cast<float>(i) - (count_ - 1) * 0.5f) * spread;
+        Projectile p;
+        p.kind = ProjectileKind::PaperPlane;
+        p.pos = game.player.pos;
+        p.vel = Vector2Scale(Vector2Rotate(aim, offset), speed_);
+        p.damage = damage_ * game.DamageMultiplier();
+        p.radius = size_;
+        p.life = 2.2f;
+        p.knockback = 40.0f;
+        p.pierce = -1;
+        game.projectiles.push_back(p);
+    }
+}
+
+void PaperPlaneWeapon::OnLevelUp(int newLevel) {
+    damage_ += 5.0f;
+    switch (newLevel) {
+        case 2: count_ += 1; break;
+        case 3: size_ *= 1.4f; break;
+        case 4: cooldown_ *= 0.75f; break;
+        case 5: count_ += 1; break;
+        default: break;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Stapler
+// ---------------------------------------------------------------------------
+
+void StaplerWeapon::Update(Game& game, float dt) {
+    timer_ -= dt * game.AttackSpeedMultiplier();
+    if (timer_ > 0.0f) return;
+    timer_ = cooldown_;
+
+    Vector2 aim = AimDirection(game);
+    const float cone = 0.9f;  // total cone width in radians (~50 degrees)
+    for (int i = 0; i < count_; ++i) {
+        float t = count_ > 1 ? static_cast<float>(i) / (count_ - 1) : 0.5f;
+        float angle = (t - 0.5f) * cone + util::RandFloat(-0.05f, 0.05f);
+        Projectile p;
+        p.kind = ProjectileKind::Staple;
+        p.pos = game.player.pos;
+        p.vel = Vector2Scale(Vector2Rotate(aim, angle), speed_ * util::RandFloat(0.9f, 1.1f));
+        p.damage = damage_ * game.DamageMultiplier();
+        p.radius = 5.0f;
+        p.life = life_;
+        p.knockback = 90.0f;
+        p.pierce = 0;
+        game.projectiles.push_back(p);
+    }
+}
+
+void StaplerWeapon::OnLevelUp(int newLevel) {
+    damage_ += 2.5f;
+    switch (newLevel) {
+        case 2: count_ += 2; break;
+        case 3: cooldown_ *= 0.75f; break;
+        case 4: life_ *= 1.4f; break;
+        case 5: count_ += 3; break;
+        default: break;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Dog
+// ---------------------------------------------------------------------------
+
+DogWeapon::DogWeapon() : Weapon(WeaponId::Dog) {}
+
+void DogWeapon::AddDog(Vector2 near) {
+    Dog d;
+    d.pos = Vector2Add(near, {util::RandFloat(-30.0f, 30.0f), util::RandFloat(-30.0f, 30.0f)});
+    dogs_.push_back(d);
+}
+
+void DogWeapon::Update(Game& game, float dt) {
+    if (dogs_.empty()) AddDog(game.player.pos);
+
+    const float reach = 18.0f;
+    const float leashRange = 420.0f;  // dogs only chase enemies near the player
+
+    for (size_t i = 0; i < dogs_.size(); ++i) {
+        Dog& dog = dogs_[i];
+        dog.biteTimer -= dt * game.AttackSpeedMultiplier();
+        if (dog.biteAnim > 0.0f) dog.biteAnim -= dt;
+
+        // Each dog picks a different target when it can.
+        std::vector<Enemy*> near = game.FindNearestEnemies(dog.pos, leashRange, static_cast<int>(dogs_.size()));
+        Enemy* target = nullptr;
+        if (!near.empty()) target = near[i % near.size()];
+        if (target && Vector2Distance(target->pos, game.player.pos) > leashRange) target = nullptr;
+
+        Vector2 goal;
+        if (target) {
+            goal = target->pos;
+        } else {
+            // Heel: trot back beside the player.
+            Vector2 side = Vector2Scale(Vector2Rotate(game.player.facing, 2.3f + i * 0.8f), 40.0f);
+            goal = Vector2Add(game.player.pos, side);
+        }
+
+        Vector2 toGoal = Vector2Subtract(goal, dog.pos);
+        float dist = Vector2Length(toGoal);
+        float stopDist = target ? target->Radius() + reach * 0.5f : 6.0f;
+        if (dist > stopDist) {
+            Vector2 dir = Vector2Scale(toGoal, 1.0f / dist);
+            // Sprint to catch up if far behind.
+            float speed = speed_ * (dist > 300.0f ? 1.8f : 1.0f);
+            dog.pos = Vector2Add(dog.pos, Vector2Scale(dir, fminf(speed * dt, dist - stopDist)));
+            dog.facing = dir;
+        }
+
+        if (target && dist <= target->Radius() + reach && dog.biteTimer <= 0.0f) {
+            dog.biteTimer = biteCooldown_;
+            dog.biteAnim = 0.15f;
+            const float damage = damage_ * game.DamageMultiplier();
+            Vector2 center = target->pos;
+            // Bite the target, plus splash on anything close to it.
+            for (Enemy& e : game.enemies) {
+                if (!e.alive) continue;
+                bool isTarget = &e == target;
+                if (!isTarget && Vector2Distance(e.pos, center) > biteRadius_ + e.Radius()) continue;
+                Vector2 knock = util::SafeNormalize(Vector2Subtract(e.pos, dog.pos));
+                if (game.DamageEnemy(e, damage, knock, 120.0f)) game.player.Heal(healPerKill_);
+            }
+        }
+    }
+}
+
+void DogWeapon::Draw(const Game& /*game*/) const {
+    for (const Dog& d : dogs_) render::DrawDog(d.pos, d.facing, d.biteAnim > 0.0f);
+}
+
+void DogWeapon::OnLevelUp(int newLevel) {
+    damage_ += 6.0f;
+    switch (newLevel) {
+        case 2: speed_ *= 1.25f; break;
+        case 3: biteCooldown_ *= 0.75f; break;
+        case 4: biteRadius_ *= 2.0f; healPerKill_ += 1.0f; break;
+        case 5: dogs_.push_back(dogs_.empty() ? Dog{} : dogs_.front()); break;
+        default: break;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Lighter
+// ---------------------------------------------------------------------------
+
+void LighterWeapon::Update(Game& game, float dt) {
+    time_ += dt;
+    timer_ -= dt * game.AttackSpeedMultiplier();
+    if (timer_ > 0.0f) return;
+    timer_ = tickInterval_;
+
+    const float damage = damage_ * game.DamageMultiplier();
+    const float burn = burnDps_ * game.DamageMultiplier();
+    for (Enemy& e : game.enemies) {
+        if (!e.alive) continue;
+        if (Vector2Distance(e.pos, game.player.pos) > radius_ + e.Radius()) continue;
+        e.Ignite(burn, burnDuration_);
+        game.DamageEnemy(e, damage, {0.0f, 0.0f}, 0.0f);
+    }
+}
+
+void LighterWeapon::Draw(const Game& game) const { render::DrawFlameAura(game.player.pos, radius_, time_); }
+
+void LighterWeapon::OnLevelUp(int newLevel) {
+    damage_ += 2.0f;
+    switch (newLevel) {
+        case 2: radius_ *= 1.2f; break;
+        case 3: tickInterval_ *= 0.75f; break;
+        case 4: radius_ *= 1.2f; break;
+        case 5: burnDps_ *= 2.0f; break;
+        default: break;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ruler
+// ---------------------------------------------------------------------------
+
+void RulerWeapon::Swipe(Game& game, Vector2 dir) {
+    const float damage = damage_ * game.DamageMultiplier();
+    const float halfArc = arc_ * 0.5f;
+    for (Enemy& e : game.enemies) {
+        if (!e.alive) continue;
+        Vector2 to = Vector2Subtract(e.pos, game.player.pos);
+        float dist = Vector2Length(to);
+        if (dist > range_ + e.Radius()) continue;
+        Vector2 toDir = util::SafeNormalize(to, dir);
+        // Enemies overlapping the player always get hit.
+        if (dist > game.player.radius + e.Radius() && fabsf(Vector2Angle(dir, toDir)) > halfArc) continue;
+        game.DamageEnemy(e, damage, toDir, knockback_);
+    }
+}
+
+void RulerWeapon::Update(Game& game, float dt) {
+    if (swingAnim_ > 0.0f) swingAnim_ -= dt;
+    timer_ -= dt * game.AttackSpeedMultiplier();
+    if (timer_ > 0.0f) return;
+    timer_ = cooldown_;
+
+    swingDir_ = AimDirection(game);
+    swingAnim_ = kSwingTime;
+    Swipe(game, swingDir_);
+    if (backSwipe_) Swipe(game, Vector2Negate(swingDir_));
+}
+
+void RulerWeapon::Draw(const Game& game) const {
+    if (swingAnim_ <= 0.0f) return;
+    float progress = 1.0f - swingAnim_ / kSwingTime;
+    render::DrawRulerSwing(game.player.pos, swingDir_, range_, arc_, progress);
+    if (backSwipe_) render::DrawRulerSwing(game.player.pos, Vector2Negate(swingDir_), range_, arc_, progress);
+}
+
+void RulerWeapon::OnLevelUp(int newLevel) {
+    damage_ += 8.0f;
+    switch (newLevel) {
+        case 2: range_ *= 1.2f; arc_ *= 1.15f; break;
+        case 3: cooldown_ *= 0.8f; break;
+        case 4: knockback_ *= 1.5f; break;
+        case 5: backSwipe_ = true; break;
+        default: break;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scissors
+// ---------------------------------------------------------------------------
+
+Vector2 ScissorsWeapon::BladePos(const Game& game, int i) const {
+    float a = angle_ + (2.0f * PI * i) / count_;
+    return Vector2Add(game.player.pos, Vector2Scale(util::FromAngle(a), orbitRadius_));
+}
+
+void ScissorsWeapon::Update(Game& game, float dt) {
+    clock_ += dt;
+    angle_ += angularSpeed_ * game.AttackSpeedMultiplier() * dt;
+    if (angle_ > 2.0f * PI) angle_ -= 2.0f * PI;
+
+    const float damage = damage_ * game.DamageMultiplier();
+    for (int i = 0; i < count_; ++i) {
+        Vector2 blade = BladePos(game, i);
+        for (Enemy& e : game.enemies) {
+            if (!e.alive) continue;
+            if (Vector2Distance(e.pos, blade) > bladeRadius_ + e.Radius()) continue;
+            if (!hits_.TryHit(e.id, clock_, hitCooldown_)) continue;
+            Vector2 knock = util::SafeNormalize(Vector2Subtract(e.pos, game.player.pos));
+            game.DamageEnemy(e, damage, knock, 80.0f);
+        }
+    }
+    hits_.Prune(clock_);
+}
+
+void ScissorsWeapon::Draw(const Game& game) const {
+    for (int i = 0; i < count_; ++i) {
+        float a = angle_ + (2.0f * PI * i) / count_;
+        render::DrawScissorBlade(BladePos(game, i), a + PI * 0.5f, bladeRadius_);
+    }
+}
+
+void ScissorsWeapon::OnLevelUp(int newLevel) {
+    damage_ += 4.0f;
+    switch (newLevel) {
+        case 2: count_ += 1; break;
+        case 3: angularSpeed_ *= 1.3f; break;
+        case 4: orbitRadius_ *= 1.25f; bladeRadius_ *= 1.25f; break;
+        case 5: count_ += 1; break;
+        default: break;
+    }
+}
+
+// ---------------------------------------------------------------------------
 
 std::unique_ptr<Weapon> CreateWeapon(WeaponId id) {
     switch (id) {
+        case WeaponId::PaperPlane: return std::make_unique<PaperPlaneWeapon>();
+        case WeaponId::Stapler: return std::make_unique<StaplerWeapon>();
+        case WeaponId::Dog: return std::make_unique<DogWeapon>();
+        case WeaponId::Lighter: return std::make_unique<LighterWeapon>();
         case WeaponId::Pencil: return std::make_unique<PencilWeapon>();
+        case WeaponId::Ruler: return std::make_unique<RulerWeapon>();
+        case WeaponId::Scissors: return std::make_unique<ScissorsWeapon>();
+        case WeaponId::Count: break;
     }
     return nullptr;
 }
