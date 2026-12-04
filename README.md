@@ -1,2 +1,85 @@
-# Hallpass-Heroes
-A homework themed rouge-like survivor game made with Raylib, C++ and an LLM
+# Hallpass Heroes
+
+A homework-themed horde survival roguelike made with C++17 and [raylib](https://www.raylib.com/).
+You are a student swarmed by homework. Move around, your weapons fire on their own, survive.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| WASD / Arrow keys | Move |
+| Space | Hall Pass dash (once owned) |
+| Esc | Pause / resume |
+| Enter | Restart after Game Over |
+
+## Building on Windows
+
+Raylib is downloaded automatically by CMake the first time you configure, so you
+do not need to install it yourself. You need an internet connection for that first build.
+
+### Option A: Visual Studio 2022 (recommended)
+
+1. Install [Visual Studio 2022](https://visualstudio.microsoft.com/) with the
+   **Desktop development with C++** workload. This includes CMake.
+2. Open **x64 Native Tools Command Prompt for VS 2022**, `cd` into this folder and run:
+
+   ```bat
+   cmake -B build
+   cmake --build build --config Release
+   build\Release\HallpassHeroes.exe
+   ```
+
+You can also open the folder directly in Visual Studio (File > Open > Folder),
+pick `HallpassHeroes.exe` as the startup item and press F5.
+
+### Option B: MinGW-w64
+
+1. Install [CMake](https://cmake.org/download/) and a MinGW-w64 toolchain
+   (for example via [MSYS2](https://www.msys2.org/): `pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake`).
+2. From a terminal where `gcc` and `cmake` are on the PATH:
+
+   ```bat
+   cmake -B build -G "MinGW Makefiles"
+   cmake --build build
+   build\HallpassHeroes.exe
+   ```
+
+## Building on Linux / macOS
+
+```bash
+cmake -B build
+cmake --build build -j
+./build/HallpassHeroes
+```
+
+On Linux you need the X11/OpenGL dev packages raylib uses, e.g. on Ubuntu:
+`sudo apt install libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev`.
+
+## Assets
+
+Sounds and music go in `assets/`. The folder is copied next to the executable on
+every build. Missing files are skipped, so the game runs without them.
+
+## Code layout
+
+| File | Purpose |
+| --- | --- |
+| `src/main.cpp` | Window setup and main loop |
+| `src/game.*` | Game state, update order, shared queries (nearest enemy, damage) |
+| `src/player.*` | Player movement, HP, knockback |
+| `src/enemy.*` | Enemy types, movement, crowd separation, contact damage |
+| `src/spawner.*` | Off-screen spawning and difficulty ramp |
+| `src/weapon.*` | Weapon base class and weapons |
+| `src/projectile.*` | Projectile movement and hits |
+| `src/render.*` | All world drawing (swap shapes for sprites here) |
+| `src/ui.*` | HUD and overlay screens |
+| `src/config.h` | Screen, map and global constants |
+
+## Progress
+
+- [x] Stage 1: window, player movement, camera, Worksheet enemy, Pencil weapon, HP, game over
+- [ ] Stage 2: XP, leveling, level-up picker, all weapons and passives
+- [ ] Stage 3: all enemy types, spawn ramping, boss, win screen
+- [ ] Stage 4: combos and ultimates
+- [ ] Stage 5: title/pause/stats screens, sound, visual polish
+- [ ] Stage 6: balance pass
