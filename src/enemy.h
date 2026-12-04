@@ -49,6 +49,7 @@ struct Enemy {
     float burnTick = 0.0f;  // time until the next burn damage tick
     int xpValue = 1;
     bool alive = true;
+    bool detentionSpawn = false;  // extra spawn caused by Detention
 
     // Behaviour timers (meaning depends on type).
     float attackTimer = 0.0f;  // boss: next pattern; textbook: shove cooldown

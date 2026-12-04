@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 
+#include "effect.h"
 #include "enemy.h"
 #include "items.h"
 #include "pickup.h"
@@ -41,14 +42,33 @@ public:
 
     // Queues an enemy; it joins the field at the end of the frame so systems
     // iterating `enemies` are never invalidated. Regular enemies respect the cap.
-    void SpawnEnemy(EnemyType type, Vector2 pos);
+    // `detentionSpawn` marks enemies that only exist because of Detention's extra spawns.
+    void SpawnEnemy(EnemyType type, Vector2 pos, bool detentionSpawn = false);
     void SpawnEnemyBullet(Vector2 pos, Vector2 vel, float damage);
+    // Damages every enemy within `radius` of `pos` (knocked outward). Returns the
+    // number killed; their positions are appended to `killedAt` if given.
+    int DamageArea(Vector2 pos, float radius, float damage, float knockForce,
+                   std::vector<Vector2>* killedAt = nullptr);
+    void AddEffect(EffectKind kind, Vector2 pos, float radius, float duration);
 
     // --- Items ----------------------------------------------------------------
+    // Weapons and passives share one pool of slots. Passives merged into a
+    // combo stop taking a slot but keep their effect ("absorbed").
     Weapon* FindWeapon(WeaponId id) const;
+    bool HasWeapon(WeaponId id) const { return FindWeapon(id) != nullptr; }
     int PassiveLevel(PassiveId id) const { return passiveLevels[static_cast<int>(id)]; }
-    int OwnedPassiveCount() const;
-    int WeaponSlots() const;
+    bool PassiveAbsorbed(PassiveId id) const { return passiveAbsorbed[static_cast<int>(id)]; }
+    int SlotsUsed() const;
+    int SlotCount() const;
+    bool SlotFree() const { return SlotsUsed() < SlotCount(); }
+    // Current level of an ingredient (0 = not owned, merged items count as not owned).
+    int IngredientLevel(const Ingredient& ing) const;
+    bool RecipeReady(const Recipe& recipe) const;
+    // True once the recipe's result has been made (or used up in an ultimate).
+    bool RecipeDone(const Recipe& recipe) const;
+    bool AnyComboReady() const;
+    // Principal's Yardstick (or Expelled) owned: Detention spawns drop bonus XP.
+    bool DetentionBonusActive() const;
 
     // Global modifiers from passives.
     float DamageMultiplier() const;
@@ -65,6 +85,18 @@ public:
     std::vector<Chest> chests;
     std::vector<std::unique_ptr<Weapon>> weapons;
     std::array<int, kPassiveCount> passiveLevels{};  // 0 = not owned
+    std::array<bool, kPassiveCount> passiveAbsorbed{};  // merged into a combo: keeps its effect, frees its slot
+    std::array<bool, kWeaponCount> weaponRetired{};     // merged into a combo: never offered again
+    int extraCredit = 0;                                // filler picks taken (+damage each)
+    std::vector<VisualEffect> effects;
+
+    // "COMBO UNLOCKED" banner, shown once play resumes.
+    struct Banner {
+        WeaponId id = WeaponId::Hellhound;
+        float timer = 0.0f;
+    };
+    Banner banner;
+    static constexpr float kBannerDuration = 3.5f;
     Spawner spawner;
     Camera2D camera{};
 
@@ -73,6 +105,8 @@ public:
     std::vector<LevelUpChoice> choices;
     int selectedChoice = 0;
     float levelUpInputDelay = 0.0f;  // ignore input briefly so held keys don't auto-pick
+    // Applies card `index` of the current picker and moves on (next picker or back to play).
+    void PickChoice(int index);
 
     float runTime = 0.0f;  // seconds survived
     int kills = 0;
@@ -87,6 +121,7 @@ private:
     void OpenLevelUp();
     void GenerateChoices();
     void ApplyChoice(const LevelUpChoice& choice);
+    void FormCombo(const Recipe& recipe);
     void OnEnemyKilled(Enemy& enemy);
     void RemoveDead();
 };

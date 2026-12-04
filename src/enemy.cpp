@@ -28,7 +28,9 @@ constexpr float kCellSize = 48.0f;
 constexpr float kRecycleDistance = 1500.0f;
 
 long long CellKey(int cx, int cy) {
-    return (static_cast<long long>(cx) << 32) ^ static_cast<unsigned int>(cy);
+    // Shift as unsigned: left-shifting a negative value is undefined.
+    return static_cast<long long>((static_cast<unsigned long long>(static_cast<unsigned int>(cx)) << 32) |
+                                  static_cast<unsigned int>(cy));
 }
 
 // Pushes overlapping enemies apart using a uniform grid so large hordes stay cheap.

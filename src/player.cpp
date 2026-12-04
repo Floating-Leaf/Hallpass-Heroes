@@ -6,9 +6,13 @@
 void Player::Reset() { *this = Player{}; xpToNext = XpForLevel(level); }
 
 int XpForLevel(int level) {
-    // 5, 9, 13, ... then steeper after level 20 so late levels stay meaningful.
-    int xp = 5 + (level - 1) * 4;
-    if (level > 20) xp += (level - 20) * 6;
+    // Quick early levels, then a quadratic ramp, steeper again past level 25.
+    // Tuned so a typical build (5-6 slots plus a couple of combos, ~level 35-40)
+    // finishes maxing out around the 10:00 boss fight rather than before it.
+    // Cumulative: Lv10 ~255 XP, Lv20 ~1.2k, Lv30 ~3.2k, Lv40 ~7k.
+    const int n = level - 1;
+    int xp = 6 + n * 5 + (n * n * 12) / 100;
+    if (level > 25) xp += (level - 25) * 8;
     return xp;
 }
 

@@ -10,6 +10,8 @@ enum class ProjectileKind {
     Pencil,
     PaperPlane,
     Staple,
+    Lead,          // Mechanical Pencil Minigun
+    ScissorBlade,  // flung by Running with Scissors
 };
 
 struct Projectile {
@@ -21,6 +23,7 @@ struct Projectile {
     float life = 1.0f;       // seconds left
     float knockback = 0.0f;  // impulse applied to enemies hit
     int pierce = 0;          // extra enemies it can pass through, -1 = infinite
+    float turnRate = 0.0f;   // rad/s the velocity rotates (spirals)
     std::vector<int> hitIds; // enemies already hit (so piercing shots hit once)
     bool alive = true;
 };

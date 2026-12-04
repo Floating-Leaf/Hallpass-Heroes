@@ -22,15 +22,22 @@ public:
     // World-space drawing for weapons with persistent visuals (auras, orbits...).
     // Implementations call into render:: so shapes can become sprites later.
     virtual void Draw(const Game& /*game*/) const {}
+    // Drawn below enemies (ground effects such as fire trails).
+    virtual void DrawUnder(const Game& /*game*/) const {}
 
     const char* Name() const { return GetWeaponInfo(id_).name; }
     WeaponId Id() const { return id_; }
     int Level() const { return level_; }
-    bool IsMaxLevel() const { return level_ >= kItemMaxLevel; }
+    int MaxLevel() const { return GetWeaponMaxLevel(id_); }
+    bool IsMaxLevel() const { return level_ >= MaxLevel(); }
     void LevelUp();
+    void LevelToMax() {
+        while (!IsMaxLevel()) LevelUp();
+    }
 
 protected:
-    virtual void OnLevelUp(int newLevel) = 0;
+    // Combos and ultimates are single-level, so they need no upgrades.
+    virtual void OnLevelUp(int /*newLevel*/) {}
 
     WeaponId id_;
     int level_ = 1;
@@ -46,6 +53,38 @@ public:
 
 private:
     std::unordered_map<int, float> readyAt_;
+};
+
+// Hits every enemy inside a circular sector (plus anything overlapping the
+// player). Shared by the Ruler and Principal's Yardstick.
+void SweepArc(Game& game, Vector2 dir, float range, float arc, float damage, float knockback);
+
+// Movement and targeting shared by every dog weapon: each dog locks onto a
+// nearby enemy (spreading out across targets) or heels beside the player.
+class DogPack {
+public:
+    struct Dog {
+        Vector2 pos{0.0f, 0.0f};
+        Vector2 facing{1.0f, 0.0f};
+        float biteTimer = 0.0f;
+        float biteAnim = 0.0f;   // > 0 right after a bite
+        float flameAnim = 0.0f;  // > 0 while breathing fire
+        float trailTimer = 0.0f;
+        int targetId = 0;        // enemy this dog is locked onto (0 = none)
+    };
+
+    void EnsureCount(Vector2 near, int count);
+    // Retargets and moves every dog. `standoff` is how far from the target's
+    // edge a dog stops. Fills `targets` with each dog's target (or nullptr).
+    void Steer(Game& game, float dt, float speed, float standoff, std::vector<Enemy*>& targets);
+
+    std::vector<Dog> dogs;
+
+private:
+    // Nearest enemy to `dog` within the leash, preferring ones no other dog is chasing.
+    // `isFree` reports whether the result is unclaimed by the other dogs.
+    Enemy* PickTarget(Game& game, const Dog& dog, size_t dogIndex, bool* isFree = nullptr) const;
+    bool TargetSharedWithEarlierDog(size_t dogIndex) const;
 };
 
 // Throws pencils like darts at the nearest enemies.
@@ -113,20 +152,8 @@ protected:
     void OnLevelUp(int newLevel) override;
 
 private:
-    struct Dog {
-        Vector2 pos{0.0f, 0.0f};
-        Vector2 facing{1.0f, 0.0f};
-        float biteTimer = 0.0f;
-        float biteAnim = 0.0f;  // > 0 right after a bite
-        int targetId = 0;       // enemy this dog is locked onto (0 = none)
-    };
-    void AddDog(Vector2 near);
-    // Nearest enemy to `dog` within the leash, preferring ones no other dog is chasing.
-    // `isFree` reports whether the result is unclaimed by the other dogs.
-    Enemy* PickTarget(Game& game, const Dog& dog, size_t dogIndex, bool* isFree = nullptr) const;
-    bool TargetSharedWithEarlierDog(size_t dogIndex) const;
-
-    std::vector<Dog> dogs_;
+    DogPack pack_;
+    std::vector<Enemy*> targets_;
     int dogCount_ = 1;
     float damage_ = 14.0f;
     float biteCooldown_ = 0.75f;
