@@ -62,8 +62,8 @@ int FitFont(const char* text, int maxSize, float width) {
 
 constexpr Color kGold{250, 210, 80, 255};
 constexpr Color kMet{120, 225, 120, 255};
-constexpr Color kPartial{240, 200, 90, 255};
-constexpr Color kMissing{150, 150, 165, 255};
+constexpr Color kHint{175, 190, 230, 255};
+constexpr Color kReroll{90, 220, 230, 255};
 
 Color TierColor(ItemTier tier) {
     switch (tier) {
@@ -72,48 +72,6 @@ Color TierColor(ItemTier tier) {
         case ItemTier::Base: break;
     }
     return kText;
-}
-
-// Level an ingredient will have once `choice` is picked.
-int LevelAfterPick(const Game& game, const Ingredient& ing, const LevelUpChoice& choice) {
-    const bool sameKind = (choice.kind == LevelUpChoice::Kind::Passive && ing.passive) ||
-                          (choice.kind == LevelUpChoice::Kind::Weapon && !ing.passive);
-    if (sameKind && choice.id == ing.id) return choice.nextLevel;
-    return game.IngredientLevel(ing);
-}
-
-bool IsIngredientOf(const Ingredient& ing, const LevelUpChoice& choice) {
-    if (choice.kind == LevelUpChoice::Kind::Weapon) return !ing.passive && ing.id == choice.id;
-    if (choice.kind == LevelUpChoice::Kind::Passive) return ing.passive && ing.id == choice.id;
-    return false;
-}
-
-// "+ Dog  Lv 3/5" style line, green when met, yellow when partly there, grey when missing.
-void DrawIngredientLine(const Ingredient& ing, int level, Vector2 pos, float width) {
-    const ItemInfo& info = GetIngredientInfo(ing);
-    char buf[96];
-    Color color;
-    const char* status;
-    if (level >= ing.minLevel) {
-        color = kMet;
-        status = "OK";
-    } else if (level > 0) {
-        color = kPartial;
-        status = "";
-    } else {
-        color = kMissing;
-        status = "need";
-    }
-    if (ing.minLevel > 1) {
-        if (level > 0 && level < ing.minLevel) {
-            std::snprintf(buf, sizeof(buf), "+ %s Lv%d  (%d/%d)", info.name, ing.minLevel, level, ing.minLevel);
-        } else {
-            std::snprintf(buf, sizeof(buf), "+ %s Lv%d  %s", info.name, ing.minLevel, status);
-        }
-    } else {
-        std::snprintf(buf, sizeof(buf), "+ %s  %s", info.name, status);
-    }
-    DrawText(buf, static_cast<int>(pos.x), static_cast<int>(pos.y), FitFont(buf, 16, width), color);
 }
 
 void DimScreen(unsigned char alpha) {
@@ -177,14 +135,11 @@ void DrawHud(const Game& game) {
     DrawRectangle(cfg::kScreenWidth - w - 32, 22, w + 20, 32, kPanel);
     DrawText(buf, cfg::kScreenWidth - w - 22, 28, 22, kText);
 
-    // Combo-ready reminder next to the level badge.
-    if (game.AnyComboReady()) {
-        bool blink = static_cast<int>(GetTime() * 3.0) % 2 == 0;
-        const char* msg = "COMBO READY - next level-up!";
-        int x = p.canDash ? 240 : 110;
-        DrawRectangle(x - 6, 54, MeasureText(msg, 16) + 12, 22, kPanel);
-        DrawText(msg, x, 57, 16, blink ? kGold : Color{255, 150, 60, 255});
-    }
+    // Stored re-rolls (under the kill count).
+    std::snprintf(buf, sizeof(buf), "Re-rolls: %d", game.rerolls);
+    w = MeasureText(buf, 18);
+    DrawRectangle(cfg::kScreenWidth - w - 32, 58, w + 20, 26, kPanel);
+    DrawText(buf, cfg::kScreenWidth - w - 22, 62, 18, game.rerolls > 0 ? kReroll : Color{150, 150, 165, 255});
 
     // Item slots (bottom-left): weapons, combos and passives share them.
     int y = cfg::kScreenHeight - 36;
@@ -258,67 +213,55 @@ Rectangle LevelUpCardRect(int index, int count) {
     return {x0 + index * (w + gap), 150.0f, w, h};
 }
 
+Rectangle LevelUpSkipRect() { return {cfg::kScreenWidth * 0.5f - 300.0f, 640.0f, 280.0f, 46.0f}; }
+Rectangle LevelUpRerollRect() { return {cfg::kScreenWidth * 0.5f + 20.0f, 640.0f, 280.0f, 46.0f}; }
+
 namespace {
 
-// Bottom panel of a card: what combo this pick feeds into (or, on a combo
-// card, what it merges), with each ingredient's progress.
-void DrawCardComboPanel(const Game& game, const LevelUpChoice& choice, Rectangle r) {
+// Bottom panel of a card. Combo cards list what gets merged (the combo is
+// already ready, so nothing is spoiled). Item cards show their flavor hint,
+// never a recipe or ingredient progress.
+void DrawCardBottomPanel(const LevelUpChoice& choice, Rectangle r) {
     Rectangle panel{r.x + 12, r.y + 282, r.width - 24, r.height - 294};
     const float textW = panel.width - 16;
-    float y = panel.y + 8;
     const float x = panel.x + 8;
-    int recipeCount = 0;
-    const Recipe* recipes = GetRecipes(&recipeCount);
+    float y = panel.y + 8;
 
     if (choice.kind == LevelUpChoice::Kind::Combo) {
-        const Recipe& recipe = recipes[choice.id];
+        int recipeCount = 0;
+        const Recipe& recipe = GetRecipes(&recipeCount)[choice.id];
         DrawRectangleRec(panel, Color{60, 50, 20, 200});
-        DrawText("MERGES INTO ONE SLOT:", static_cast<int>(x), static_cast<int>(y), 16, kGold);
-        y += 24;
-        DrawIngredientLine(recipe.a, game.IngredientLevel(recipe.a), {x, y}, textW);
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "Merges %s + %s", GetIngredientInfo(recipe.a).name,
+                      GetIngredientInfo(recipe.b).name);
+        DrawText(buf, static_cast<int>(x), static_cast<int>(y), FitFont(buf, 16, textW), kGold);
         y += 22;
-        DrawIngredientLine(recipe.b, game.IngredientLevel(recipe.b), {x, y}, textW);
+        const char* note = recipe.b.passive ? "Frees 1 slot. Passive keeps its effect." : "Frees up 1 item slot.";
+        DrawText(note, static_cast<int>(x), static_cast<int>(y), FitFont(note, 16, textW), kMet);
         y += 30;
-        DrawText("Frees up 1 item slot", static_cast<int>(x), static_cast<int>(y), 16, kMet);
-        y += 22;
-        if (recipe.b.passive) {
-            DrawText("Merged passive keeps its effect", static_cast<int>(x), static_cast<int>(y),
-                     FitFont("Merged passive keeps its effect", 16, textW), Color{200, 200, 215, 255});
+        // A combo's own hint points toward its ultimate.
+        if (const char* hint = GetWeaponInfo(recipe.result).hint) {
+            std::snprintf(buf, sizeof(buf), "\"%s\"", hint);
+            DrawWrappedText(buf, {x, y, textW, panel.y + panel.height - y}, 16, kHint);
         }
         return;
     }
 
-    // Recipes this item is part of that haven't been made yet.
-    int shown = 0;
-    for (int i = 0; i < recipeCount && shown < 2; ++i) {
-        const Recipe& recipe = recipes[i];
-        if (game.RecipeDone(recipe)) continue;
-        if (!IsIngredientOf(recipe.a, choice) && !IsIngredientOf(recipe.b, choice)) continue;
-        if (shown == 0) DrawRectangleRec(panel, Color{20, 20, 32, 200});
-        ++shown;
-
-        const ItemInfo& result = GetWeaponInfo(recipe.result);
-        int la = LevelAfterPick(game, recipe.a, choice);
-        int lb = LevelAfterPick(game, recipe.b, choice);
-        bool readyAfter = la >= recipe.a.minLevel && lb >= recipe.b.minLevel;
-
-        char buf[96];
-        const char* kind = GetWeaponTier(recipe.result) == ItemTier::Ultimate ? "ULTIMATE" : "COMBO";
-        std::snprintf(buf, sizeof(buf), "%s: %s", kind, result.name);
-        DrawText(buf, static_cast<int>(x), static_cast<int>(y), FitFont(buf, 18, textW), TierColor(GetWeaponTier(recipe.result)));
-        y += 24;
-        DrawIngredientLine(recipe.a, la, {x, y}, textW);
-        y += 21;
-        DrawIngredientLine(recipe.b, lb, {x, y}, textW);
-        y += 24;
-        if (readyAfter) {
-            bool blink = static_cast<int>(GetTime() * 4.0) % 2 == 0;
-            DrawText(">> Combo ready next level-up!", static_cast<int>(x), static_cast<int>(y),
-                     FitFont(">> Combo ready next level-up!", 16, textW), blink ? kGold : Color{255, 150, 60, 255});
-            y += 24;
-        }
-        y += 6;
+    if (const char* hint = GetChoiceHint(choice)) {
+        DrawRectangleRec(panel, Color{20, 20, 32, 200});
+        char quote[200];
+        std::snprintf(quote, sizeof(quote), "\"%s\"", hint);
+        DrawWrappedText(quote, {x, y + 10, textW, panel.height - 20}, 17, kHint);
     }
+}
+
+// One Skip / Re-roll button.
+void DrawPickerButton(Rectangle r, const char* label, bool enabled, Color accent) {
+    const bool hover = enabled && CheckCollisionPointRec(GetMousePosition(), r);
+    DrawRectangleRec(r, hover ? Color{55, 55, 80, 245} : Color{32, 32, 48, 240});
+    DrawRectangleLinesEx(r, hover ? 3.0f : 2.0f, enabled ? accent : Color{70, 70, 85, 255});
+    render::DrawTextCentered(label, {r.x + r.width * 0.5f, r.y + r.height * 0.5f}, FitFont(label, 20, r.width - 16),
+                             enabled ? kText : Color{110, 110, 125, 255});
 }
 
 }  // namespace
@@ -405,7 +348,7 @@ void DrawLevelUp(const Game& game) {
             DrawWrappedText("Everything you own is maxed out.", {r.x + 20, r.y + 300, r.width - 40, 60}, 16,
                             Color{160, 160, 175, 255});
         } else {
-            DrawCardComboPanel(game, choice, r);
+            DrawCardBottomPanel(choice, r);
         }
     }
 
@@ -413,14 +356,20 @@ void DrawLevelUp(const Game& game) {
     char buf[96];
     if (game.SlotFree()) {
         std::snprintf(buf, sizeof(buf), "Item slots: %d / %d", game.SlotsUsed(), game.SlotCount());
-        render::DrawTextCentered(buf, {cfg::kScreenWidth * 0.5f, 625}, 20, Color{200, 200, 210, 255});
+        render::DrawTextCentered(buf, {cfg::kScreenWidth * 0.5f, 614}, 18, Color{200, 200, 210, 255});
     } else {
         std::snprintf(buf, sizeof(buf), "Item slots full (%d / %d): only upgrades and combos are offered",
                       game.SlotsUsed(), game.SlotCount());
-        render::DrawTextCentered(buf, {cfg::kScreenWidth * 0.5f, 625}, 20, Color{255, 170, 90, 255});
+        render::DrawTextCentered(buf, {cfg::kScreenWidth * 0.5f, 614}, 18, Color{255, 170, 90, 255});
     }
-    render::DrawTextCentered("Combos merge their ingredients into one slot, freeing the rest.",
-                             {cfg::kScreenWidth * 0.5f, 652}, 16, Color{170, 170, 185, 255});
+
+    // Skip and Re-roll.
+    std::snprintf(buf, sizeof(buf), "[X] Skip  (%d left)", game.skipsLeft);
+    DrawPickerButton(LevelUpSkipRect(), buf, game.CanSkip(), Color{230, 120, 110, 255});
+    std::snprintf(buf, sizeof(buf), "[R] Re-roll  (%d)", game.rerolls);
+    DrawPickerButton(LevelUpRerollRect(), buf, game.CanReroll(), kReroll);
+    render::DrawTextCentered("Skipping gives nothing. Re-rolls are rare drops.", {cfg::kScreenWidth * 0.5f, 702}, 14,
+                             Color{150, 150, 165, 255});
 }
 
 void DrawComboBanner(const Game& game) {

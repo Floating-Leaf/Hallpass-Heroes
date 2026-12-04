@@ -3,6 +3,7 @@
 #include <memory>
 #include <vector>
 
+#include "util.h"
 #include "weapon.h"
 
 // Combos (evolutions) and ultimates (final evolutions). Each is a single-level
@@ -157,56 +158,70 @@ private:
     static constexpr float kSwingTime = 0.3f;
 };
 
-// Hellhound + Backpack (max): a berserk dog with a flamethrower pack charges
-// across the screen. Kills explode in fireballs that chain. The hounds stay.
+// Hellhound + Backpack (max): a 3-dog fire team in military helmets with
+// flamethrowers. The squad advances together in a wedge toward the nearest
+// homework, torching everything in front. Kills explode in chaining fireballs.
 class DevilDogWeapon : public Weapon {
 public:
-    DevilDogWeapon();
+    DevilDogWeapon() : Weapon(WeaponId::DevilDog) {}
     void Update(Game& game, float dt) override;
     void Draw(const Game& game) const override;
     void DrawUnder(const Game& game) const override;
 
 private:
-    void StartCharge(Game& game);
-    void OnKill(Vector2 at) { blasts_.Queue(at, 0); }
+    struct Dog {
+        Vector2 pos{0.0f, 0.0f};
+        Vector2 aim{1.0f, 0.0f};  // where the flamethrower points
+        float flameAnim = 0.0f;   // > 0 while firing
+        float trailTimer = 0.0f;
+    };
+    // Where dog `i` should stand, relative to the squad's anchor and heading.
+    Vector2 FormationSlot(int i) const;
+    void MoveSquad(Game& game, float dt);
 
-    HellhoundWeapon hounds_;
+    Dog dogs_[3];
+    Vector2 anchor_{0.0f, 0.0f};  // squad center
+    float heading_ = 0.0f;        // radians
+    bool placed_ = false;
     FireTrail trail_;
     ChainBlasts blasts_;
-    HitCooldowns hits_;
-    Vector2 pos_{0.0f, 0.0f};
-    Vector2 dir_{1.0f, 0.0f};
-    float chargeTime_ = 0.0f;  // > 0 while charging
-    float restTime_ = 0.3f;    // pause between charges
-    float auraTimer_ = 0.0f;
-    float trailTimer_ = 0.0f;
+    float flameTimer_ = 0.0f;
     float clock_ = 0.0f;
-    bool placed_ = false;
 
-    static constexpr float kChargeSpeed = 950.0f;
-    static constexpr float kBodyRadius = 30.0f;
-    static constexpr float kChargeDamage = 45.0f;
-    static constexpr float kAuraRadius = 75.0f;
-    static constexpr float kAuraDamage = 8.0f;
-    static constexpr float kBlastRadius = 75.0f;
-    static constexpr float kBlastDamage = 35.0f;
+    static constexpr int kDogs = 3;
+    static constexpr float kAdvanceSpeed = 300.0f;
+    static constexpr float kRegroupSpeed = 520.0f;
+    static constexpr float kDogSpeed = 620.0f;
+    static constexpr float kTurnRate = 3.5f;   // rad/s
+    static constexpr float kLeash = 560.0f;    // max distance from the player before regrouping
+    static constexpr float kSpacing = 48.0f;   // wedge spacing
+    static constexpr float kFlameRange = 190.0f;
+    static constexpr float kFlameHalfAngle = 0.45f;
+    static constexpr float kFlameTick = 0.15f;
+    static constexpr float kFlameDamage = 16.0f;
+    static constexpr float kBurnDps = 20.0f;
+    static constexpr float kBlastRadius = 80.0f;
+    static constexpr float kBlastDamage = 38.0f;
     static constexpr int kMaxChain = 3;
 };
 
-// Fighter Jet + Mechanical Pencil Minigun: the jets keep strafing, the minigun
-// keeps firing, and every few seconds bombers drop rows of exploding pencils.
-class AirRaidWeapon : public Weapon {
+// Fighter Jet + Mechanical Pencil Minigun: the minigun keeps firing, and every
+// few seconds a pair of helicopters flies over on a strafing and bombing run,
+// raking enemies with lead and dropping rows of exploding pencils.
+class AirCavWeapon : public Weapon {
 public:
-    AirRaidWeapon();
+    AirCavWeapon();
     void Update(Game& game, float dt) override;
     void Draw(const Game& game) const override;
 
 private:
-    struct Bomber {
+    struct Helicopter {
         Vector2 start;
         Vector2 dir;
         float traveled;
         float nextDrop;
+        float fireTimer;
+        Vector2 Pos() const { return Vector2Add(start, Vector2Scale(dir, traveled)); }
     };
     struct Bomb {
         Vector2 pos;
@@ -214,19 +229,22 @@ private:
     };
     void StartRun(Game& game);
 
-    std::unique_ptr<Weapon> jets_;
     std::unique_ptr<Weapon> minigun_;
-    std::vector<Bomber> bombers_;
+    std::vector<Helicopter> helis_;
     std::vector<Bomb> bombs_;
-    float runTimer_ = 1.5f;
+    float runTimer_ = 1.0f;
+    float clock_ = 0.0f;
 
-    static constexpr float kRunInterval = 3.5f;
-    static constexpr float kRunLength = 1300.0f;
-    static constexpr float kBomberSpeed = 1100.0f;
-    static constexpr float kDropSpacing = 55.0f;
-    static constexpr float kFuse = 0.35f;
-    static constexpr float kBombRadius = 68.0f;
-    static constexpr float kBombDamage = 50.0f;
+    static constexpr float kRunInterval = 3.0f;
+    static constexpr float kRunLength = 1600.0f;
+    static constexpr float kHeliSpeed = 560.0f;
+    static constexpr float kDropSpacing = 60.0f;
+    static constexpr float kFuse = 0.4f;
+    static constexpr float kBombRadius = 70.0f;
+    static constexpr float kBombDamage = 55.0f;
+    static constexpr float kStrafeInterval = 0.08f;
+    static constexpr float kStrafeRange = 360.0f;
+    static constexpr float kStrafeDamage = 14.0f;
 };
 
 // Running with Scissors + Principal's Yardstick: both keep working, and every

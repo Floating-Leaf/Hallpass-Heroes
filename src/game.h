@@ -66,7 +66,6 @@ public:
     bool RecipeReady(const Recipe& recipe) const;
     // True once the recipe's result has been made (or used up in an ultimate).
     bool RecipeDone(const Recipe& recipe) const;
-    bool AnyComboReady() const;
     // Principal's Yardstick (or Expelled) owned: Detention spawns drop bonus XP.
     bool DetentionBonusActive() const;
 
@@ -83,6 +82,7 @@ public:
     std::vector<EnemyBullet> enemyBullets;
     std::vector<XpStar> xpStars;
     std::vector<Chest> chests;
+    std::vector<RerollPickup> rerollPickups;
     std::vector<std::unique_ptr<Weapon>> weapons;
     std::array<int, kPassiveCount> passiveLevels{};  // 0 = not owned
     std::array<bool, kPassiveCount> passiveAbsorbed{};  // merged into a combo: keeps its effect, frees its slot
@@ -107,6 +107,19 @@ public:
     float levelUpInputDelay = 0.0f;  // ignore input briefly so held keys don't auto-pick
     // Applies card `index` of the current picker and moves on (next picker or back to play).
     void PickChoice(int index);
+    // Gives up this level-up for nothing (costs one of the run's skips).
+    void SkipLevelUp();
+    // Spends a stored re-roll for three fresh cards.
+    void RerollChoices();
+    bool CanSkip() const { return skipsLeft > 0; }
+    bool CanReroll() const { return rerolls > 0; }
+
+    static constexpr int kSkipsPerRun = 3;
+    int skipsLeft = kSkipsPerRun;
+    int skipsUsed = 0;
+    int rerolls = 0;  // collected re-roll tokens
+    static constexpr float kRerollDropChance = 0.0012f;  // per regular kill
+    static constexpr float kRerollEliteChance = 0.25f;   // per Group Project kill
 
     float runTime = 0.0f;  // seconds survived
     int kills = 0;
@@ -119,6 +132,7 @@ private:
     void UpdateLevelUp(float dt);
     void ApplyPassiveStats();
     void OpenLevelUp();
+    void FinishLevelUp();  // one pending level-up resolved: next picker or back to play
     void GenerateChoices();
     void ApplyChoice(const LevelUpChoice& choice);
     void FormCombo(const Recipe& recipe);

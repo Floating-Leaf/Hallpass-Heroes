@@ -336,20 +336,28 @@ void DrawDog(Vector2 pos, Vector2 facing, bool biting, DogStyle style) {
         dark = Color{230, 80, 30, 255};
         k = 1.2f;
         label = "HELLHOUND";
-    } else if (style == DogStyle::Devil) {
-        fur = Color{150, 25, 25, 255};
-        dark = Color{40, 15, 15, 255};
-        k = 1.9f;
+    } else if (style == DogStyle::FireTeam) {
+        fur = Color{165, 120, 70, 255};
+        dark = Color{75, 50, 30, 255};
+        k = 1.35f;
         label = "DEVIL DOG";
     }
     Vector2 side{-facing.y, facing.x};
+    const float facingDeg = atan2f(facing.y, facing.x) * RAD2DEG;
 
-    if (style == DogStyle::Devil) {
-        // Flamethrower pack: tank on the back with a nozzle.
-        Vector2 back = Vector2Subtract(pos, Vector2Scale(facing, 6.0f * k));
-        DrawRectanglePro({back.x, back.y, 14.0f * k, 9.0f * k}, {7.0f * k, 4.5f * k},
-                         atan2f(facing.y, facing.x) * RAD2DEG, Color{90, 95, 105, 255});
-        DrawCircleV(Vector2Add(back, Vector2Scale(side, 5.0f * k)), 3.0f * k, Color{230, 60, 30, 255});
+    if (style == DogStyle::FireTeam) {
+        // Flamethrower: twin fuel tanks on the back, hose to a nozzle beside the head.
+        const Color tank{95, 105, 80, 255};
+        Vector2 back = Vector2Subtract(pos, Vector2Scale(facing, 5.0f * k));
+        for (float s : {-1.0f, 1.0f}) {
+            Vector2 t = Vector2Add(back, Vector2Scale(side, s * 4.5f * k));
+            DrawRectanglePro({t.x, t.y, 15.0f * k, 6.0f * k}, {7.5f * k, 3.0f * k}, facingDeg, tank);
+        }
+        Vector2 gunBase = Vector2Add(pos, Vector2Scale(side, 9.0f * k));
+        Vector2 gunTip = Vector2Add(gunBase, Vector2Scale(facing, 20.0f * k));
+        DrawLineEx(back, gunBase, 2.0f * k, Color{40, 40, 40, 255});
+        DrawLineEx(gunBase, gunTip, 3.5f * k, Color{70, 75, 70, 255});
+        DrawCircleV(gunTip, 2.2f * k, biting ? Color{255, 170, 50, 255} : Color{60, 60, 60, 255});
     }
 
     // Tail, body, head.
@@ -361,11 +369,24 @@ void DrawDog(Vector2 pos, Vector2 facing, bool biting, DogStyle style) {
     DrawCircleV(Vector2Add(head, Vector2Scale(side, 6.0f * k)), 3.5f * k, dark);  // ear
     DrawCircleV(Vector2Subtract(head, Vector2Scale(side, 6.0f * k)), 3.5f * k, dark);
     DrawCircleV(Vector2Add(head, Vector2Scale(facing, 6.0f * k)), 2.5f * k, BLACK);  // nose
-    if (style != DogStyle::Normal) {
+    if (style == DogStyle::Hellhound) {
         // Glowing eyes.
         Vector2 eye = Vector2Add(head, Vector2Scale(facing, 2.0f * k));
         DrawCircleV(Vector2Add(eye, Vector2Scale(side, 3.0f * k)), 1.6f * k, YELLOW);
         DrawCircleV(Vector2Subtract(eye, Vector2Scale(side, 3.0f * k)), 1.6f * k, YELLOW);
+    }
+    if (style == DogStyle::FireTeam) {
+        // Military helmet: olive dome over the back of the head, darker brim and a chin strap.
+        const Color helmet{85, 100, 60, 255};
+        Vector2 dome = Vector2Subtract(head, Vector2Scale(facing, 1.5f * k));
+        DrawCircleV(dome, 7.5f * k, helmet);
+        DrawCircleV(Vector2Subtract(dome, Vector2Scale(facing, 1.5f * k)), 4.0f * k, Color{105, 122, 75, 255});
+        Vector2 brim = Vector2Add(dome, Vector2Scale(facing, 5.5f * k));
+        DrawLineEx(Vector2Add(brim, Vector2Scale(side, 7.0f * k)), Vector2Subtract(brim, Vector2Scale(side, 7.0f * k)),
+                   2.5f * k, Color{55, 65, 40, 255});
+        Vector2 eye = Vector2Add(head, Vector2Scale(facing, 4.0f * k));
+        DrawCircleV(Vector2Add(eye, Vector2Scale(side, 3.0f * k)), 1.3f * k, BLACK);
+        DrawCircleV(Vector2Subtract(eye, Vector2Scale(side, 3.0f * k)), 1.3f * k, BLACK);
     }
     if (biting && style == DogStyle::Normal) {
         DrawCircleLinesV(Vector2Add(head, Vector2Scale(facing, 10.0f)), 9.0f, WHITE);
@@ -415,6 +436,55 @@ void DrawJet(Vector2 pos, Vector2 dir, float scale) {
     DrawLineEx(nose, wingR, 1.5f, edge);
     // Afterburner.
     DrawCircleV(Vector2Subtract(tail, Vector2Scale(dir, 3.0f * scale)), 3.5f * scale, Color{255, 170, 60, 220});
+}
+
+void DrawHelicopter(Vector2 pos, Vector2 dir, float rotor, float scale) {
+    Vector2 side{-dir.y, dir.x};
+    const float k = scale;
+    const float deg = atan2f(dir.y, dir.x) * RAD2DEG;
+    const Color body{95, 115, 70, 255};
+    const Color dark{45, 55, 35, 255};
+    // Shadow on the ground.
+    Vector2 sh{14.0f * k, 18.0f * k};
+    DrawEllipse(static_cast<int>(pos.x + sh.x), static_cast<int>(pos.y + sh.y), 22.0f * k, 12.0f * k,
+                Color{0, 0, 0, 55});
+    // Skids.
+    for (float s : {-1.0f, 1.0f}) {
+        Vector2 c = Vector2Add(pos, Vector2Scale(side, s * 11.0f * k));
+        DrawLineEx(Vector2Subtract(c, Vector2Scale(dir, 14.0f * k)), Vector2Add(c, Vector2Scale(dir, 14.0f * k)),
+                   2.0f * k, dark);
+    }
+    // Tail boom and tail rotor.
+    Vector2 tail = Vector2Subtract(pos, Vector2Scale(dir, 34.0f * k));
+    DrawLineEx(pos, tail, 5.0f * k, body);
+    Vector2 fin = Vector2Add(tail, Vector2Scale(side, 6.0f * k * sinf(rotor * 3.0f)));
+    DrawLineEx(Vector2Subtract(tail, Vector2Subtract(fin, tail)), fin, 2.0f * k, dark);
+    // Fuselage and cockpit bubble.
+    DrawRectanglePro({pos.x, pos.y, 34.0f * k, 18.0f * k}, {17.0f * k, 9.0f * k}, deg, body);
+    DrawCircleV(Vector2Add(pos, Vector2Scale(dir, 15.0f * k)), 9.0f * k, body);
+    DrawCircleV(Vector2Add(pos, Vector2Scale(dir, 17.0f * k)), 6.0f * k, Color{150, 210, 230, 255});
+    // Main rotor: two long blades spinning, plus a faint disc.
+    DrawCircleV(pos, 34.0f * k, Color{200, 200, 200, 35});
+    for (int i = 0; i < 2; ++i) {
+        Vector2 b = Vector2Scale(util::FromAngle(rotor + i * PI * 0.5f), 34.0f * k);
+        DrawLineEx(Vector2Subtract(pos, b), Vector2Add(pos, b), 3.0f * k, Color{35, 35, 35, 230});
+    }
+    DrawCircleV(pos, 3.5f * k, dark);
+}
+
+void DrawRerollPickup(Vector2 pos, float time) {
+    // A spinning die with circling arrows, so it reads as "re-roll".
+    float bob = sinf(time * 3.0f + pos.y * 0.03f) * 2.0f;
+    Vector2 c{pos.x, pos.y + bob};
+    float pulse = 0.5f + 0.5f * sinf(time * 5.0f);
+    DrawCircleV(c, 20.0f, Color{90, 220, 230, static_cast<unsigned char>(40 + 50 * pulse)});
+    DrawRectanglePro({c.x, c.y, 18, 18}, {9, 9}, time * 90.0f, Color{240, 245, 250, 255});
+    DrawCircleV(c, 2.5f, Color{30, 40, 60, 255});
+    for (int i = 0; i < 2; ++i) {
+        float a0 = time * 2.5f * RAD2DEG + i * 180.0f;
+        DrawRing(c, 14.0f, 16.5f, a0, a0 + 120.0f, 10, Color{90, 220, 230, 255});
+    }
+    DrawTextCentered("RE-ROLL", {c.x, c.y - 26}, 10, Color{90, 220, 230, 255});
 }
 
 void DrawBomb(Vector2 pos, float fuseFrac) {

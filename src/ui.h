@@ -16,6 +16,9 @@ void DrawPauseOverlay();
 void DrawLevelUp(const Game& game);
 // Screen rect of level-up card `index` out of `count` (shared by drawing and mouse input).
 Rectangle LevelUpCardRect(int index, int count);
+// Skip / Re-roll buttons under the cards.
+Rectangle LevelUpSkipRect();
+Rectangle LevelUpRerollRect();
 // "COMBO UNLOCKED" banner shown for a few seconds after a combo forms.
 void DrawComboBanner(const Game& game);
 void DrawGameOver(const Game& game);
