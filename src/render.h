@@ -23,6 +23,7 @@ void DrawXpStar(Vector2 pos, int value, float time);
 void DrawChest(Vector2 pos, float time);
 void DrawRerollPickup(Vector2 pos, float time);
 void DrawEnemyBullet(const EnemyBullet& bullet);
+void DrawDamageNumber(const DamageNumber& number);
 
 // Weapon visuals.
 // FireTeam: Devil Dog Gone Wild squad member (military helmet + flamethrower).

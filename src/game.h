@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 
+#include "achievements.h"
 #include "effect.h"
 #include "enemy.h"
 #include "items.h"
@@ -15,6 +16,8 @@
 #include "weapon.h"
 
 enum class GameState {
+    MainMenu,
+    Achievements,
     Playing,
     Paused,
     LevelUp,
@@ -27,6 +30,7 @@ class Game {
 public:
     Game();
 
+    // Starts a fresh run (from the menu, or "play again").
     void Reset();
     void Update(float dt);
     void Draw() const;
@@ -74,8 +78,28 @@ public:
     float AttackSpeedMultiplier() const;
     float SpawnRateMultiplier() const;
 
+    // --- Achievements / feedback ---------------------------------------------
+    // Unlocks (and saves) an achievement; shows a toast the first time.
+    void UnlockAchievement(AchievementId id);
+    // Adds camera shake (0..1, stacks and decays).
+    void AddShake(float amount);
+
+    AchievementStore achievements;
+    std::vector<AchievementId> toastQueue;  // front is on screen
+    float toastTimer = 0.0f;
+    static constexpr float kToastDuration = 3.2f;
+    std::vector<DamageNumber> damageNumbers;
+    float shakeTrauma = 0.0f;
+    Vector2 shakeOffset{0.0f, 0.0f};
+    float hurtFlash = 0.0f;  // red screen-edge flash after taking damage
+
+    // Menus: highlighted button on the current screen.
+    int menuSelection = 0;
+    float menuTime = 0.0f;  // drives the menu backdrop animation
+    bool quitRequested = false;
+
     // --- State ----------------------------------------------------------------
-    GameState state = GameState::Playing;
+    GameState state = GameState::MainMenu;
     Player player;
     std::vector<Enemy> enemies;
     std::vector<Projectile> projectiles;
@@ -127,8 +151,18 @@ public:
 
 private:
     std::vector<Enemy> pendingEnemies_;
+    float hurtSoundDamage_ = 0.0f;  // damage taken since the last "hurt" sound
+    float menuInputDelay_ = 0.0f;   // ignore menu input briefly after a screen change
 
     void UpdatePlaying(float dt);
+    void UpdateMainMenu();
+    void UpdateAchievementsPage();
+    void UpdatePaused();
+    void UpdateRunOver();
+    void SetState(GameState next);  // switches screens and resets the menu highlight
+    void EndRun(bool won);          // run-end achievements
+    void UpdateFeedback(float dt);  // shake, hurt flash, damage numbers
+    void DrawRun() const;
     void UpdateLevelUp(float dt);
     void ApplyPassiveStats();
     void OpenLevelUp();

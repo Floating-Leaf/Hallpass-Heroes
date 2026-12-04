@@ -74,11 +74,11 @@ Color TierColor(ItemTier tier) {
     return kText;
 }
 
+}  // namespace
+
 void DimScreen(unsigned char alpha) {
     DrawRectangle(0, 0, cfg::kScreenWidth, cfg::kScreenHeight, Color{0, 0, 0, alpha});
 }
-
-}  // namespace
 
 std::string FormatTime(float seconds) {
     int total = static_cast<int>(seconds);
@@ -401,7 +401,6 @@ void DrawComboBanner(const Game& game) {
     }
 }
 
-// Time, kills, level and owned items, centered under `top`.
 void DrawRunStats(const Game& game, float top) {
     const float cx = cfg::kScreenWidth * 0.5f;
     DrawRectangleRec({cx - 380, top - 30, 760, 330}, Color{20, 20, 30, 235});
@@ -436,29 +435,52 @@ void DrawRunStats(const Game& game, float top) {
     if (py == y + 28) render::DrawTextCentered("(none)", {cx + 170, py}, 20, Color{150, 150, 160, 255});
 }
 
-void DrawPauseOverlay() {
-    DimScreen(150);
-    Vector2 c{cfg::kScreenWidth * 0.5f, cfg::kScreenHeight * 0.5f};
-    render::DrawTextCentered("PAUSED", {c.x, c.y - 20}, 60, kText);
-    render::DrawTextCentered("Press Esc to resume", {c.x, c.y + 40}, 22, Color{200, 200, 210, 255});
+void DrawButton(Rectangle r, const char* label, bool selected) {
+    const Color accent{250, 210, 80, 255};
+    DrawRectangleRec(r, selected ? Color{60, 50, 25, 245} : Color{28, 28, 40, 235});
+    DrawRectangleLinesEx(r, selected ? 3.0f : 2.0f, selected ? accent : Color{95, 95, 115, 255});
+    if (selected) {
+        // Little pencil-tip arrow pointing at the highlighted button.
+        float cy = r.y + r.height * 0.5f;
+        DrawTriangle({r.x - 22, cy - 9}, {r.x - 22, cy + 9}, {r.x - 8, cy}, accent);
+    }
+    int fs = FitFont(label, 26, r.width - 20);
+    render::DrawTextCentered(label, {r.x + r.width * 0.5f, r.y + r.height * 0.5f}, fs,
+                             selected ? accent : kText);
 }
 
-void DrawGameOver(const Game& game) {
-    DimScreen(215);
-    const float cx = cfg::kScreenWidth * 0.5f;
-    render::DrawTextCentered("BURIED IN HOMEWORK", {cx, 150}, 56, Color{235, 70, 70, 255});
-    render::DrawTextCentered("GAME OVER", {cx, 205}, 30, kText);
-    DrawRunStats(game, 270);
-    render::DrawTextCentered("Press Enter to try again", {cx, 640}, 24, Color{250, 210, 80, 255});
+void DrawHurtFlash(const Game& game) {
+    if (game.hurtFlash <= 0.0f) return;
+    const float a = fminf(1.0f, game.hurtFlash / 0.3f) * 0.45f;
+    const Color edge = ColorAlpha(Color{220, 20, 20, 255}, a);
+    const Color clear{220, 20, 20, 0};
+    const int w = cfg::kScreenWidth;
+    const int h = cfg::kScreenHeight;
+    const int t = 90;
+    DrawRectangleGradientV(0, 0, w, t, edge, clear);
+    DrawRectangleGradientV(0, h - t, w, t, clear, edge);
+    DrawRectangleGradientH(0, 0, t, h, edge, clear);
+    DrawRectangleGradientH(w - t, 0, t, h, clear, edge);
 }
 
-void DrawVictory(const Game& game) {
-    DimScreen(215);
-    const float cx = cfg::kScreenWidth * 0.5f;
-    render::DrawTextCentered("YOU PASSED THE FINAL EXAM!", {cx, 150}, 52, Color{120, 230, 120, 255});
-    render::DrawTextCentered("School's out. You survived the homework.", {cx, 205}, 26, kText);
-    DrawRunStats(game, 270);
-    render::DrawTextCentered("Press Enter to play again", {cx, 640}, 24, Color{250, 210, 80, 255});
+void DrawAchievementToast(const Game& game) {
+    if (game.toastQueue.empty()) return;
+    const AchievementDef& def = GetAchievementDef(game.toastQueue.front());
+    const float t = game.toastTimer;
+    const float left = Game::kToastDuration - t;
+    // Slide in from the right, slide back out at the end.
+    float in = fminf(1.0f, fminf(t / 0.25f, left / 0.25f));
+    const float w = 360.0f;
+    // Under the kill / re-roll counters in play; top corner over menus and end screens.
+    const float top = game.state == GameState::Playing ? 96.0f : 12.0f;
+    Rectangle box{cfg::kScreenWidth - (w + 16.0f) * in, top, w, 66.0f};
+    DrawRectangleRec(box, Color{25, 22, 35, 240});
+    DrawRectangleLinesEx(box, 2.0f, kGold);
+    render::DrawStar({box.x + 32, box.y + 33}, 20.0f, 9.0f, static_cast<float>(GetTime()), kGold);
+    DrawText(def.secret ? "SECRET ACHIEVEMENT!" : "ACHIEVEMENT UNLOCKED", static_cast<int>(box.x + 62),
+             static_cast<int>(box.y + 10), 16, def.secret ? Color{255, 110, 220, 255} : kGold);
+    DrawText(def.name, static_cast<int>(box.x + 62), static_cast<int>(box.y + 32), FitFont(def.name, 24, w - 76),
+             kText);
 }
 
 void DrawOffscreenMarkers(const Game& game) {

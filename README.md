@@ -9,11 +9,27 @@ You are a student swarmed by homework. Move around, your weapons fire on their o
 | --- | --- |
 | WASD / Arrow keys | Move |
 | Space | Hall Pass dash (once owned) |
-| Esc | Pause / resume |
+| Esc | Pause / resume (back out of menus) |
+| M | Mute / unmute sound |
 | 1 / 2 / 3, arrows + Enter, or mouse | Pick a level-up card |
 | X (or click Skip) | Skip a level-up (3 per run, gives nothing) |
 | R (or click Re-roll) | Spend a stored re-roll for 3 new cards |
-| Enter | Restart after Game Over / Victory |
+| Arrows / WASD + Enter, or mouse | Navigate menus |
+
+## Menus and achievements
+
+The main menu has **Start**, **Achievements** and **Quit**. Pausing (Esc) shows
+the run's stats so far with **Resume**, **Restart Run** and **Main Menu**. The
+Game Over and Victory screens show final stats with **Play Again** and **Main Menu**.
+
+Achievements are listed on a grid: locked ones are greyed out, and **secret**
+ones show only `???` with a cryptic hint until you earn them. A toast pops up
+in the top-right corner when you unlock one.
+
+Achievements are saved to **`save.dat` next to the executable**. It is the only
+file the game writes. Delete it to reset your achievements. To add a new
+achievement, append it to `AchievementId` in `src/achievements.h`, give it an
+entry in `src/achievements.cpp`, and call `UnlockAchievement()` where it is earned.
 
 ## How to play
 
@@ -130,10 +146,37 @@ cmake --build build -j
 On Linux you need the X11/OpenGL dev packages raylib uses, e.g. on Ubuntu:
 `sudo apt install libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev`.
 
-## Assets
+## Sound and music
 
-Sounds and music go in `assets/`. The folder is copied next to the executable on
-every build. Missing files are skipped, so the game runs without them.
+All audio is **original and synthesized from code** by `tools/gen_audio.py`
+(Python 3 standard library only, no samples or downloads). The generated files
+are committed, so you only need to run the script if you change it:
+
+```bash
+python3 tools/gen_audio.py
+```
+
+| File | Used for |
+| --- | --- |
+| `assets/sfx/shoot.wav` | A weapon fires a projectile |
+| `assets/sfx/hit.wav` | An enemy takes damage |
+| `assets/sfx/enemy_death.wav` | An enemy is destroyed (paper crumple) |
+| `assets/sfx/level_up.wav` | Level up |
+| `assets/sfx/combo.wav` | Combo or ultimate unlocked |
+| `assets/sfx/player_hurt.wav` | You take damage |
+| `assets/sfx/achievement.wav` | Achievement unlocked |
+| `assets/sfx/menu_select.wav` | Menu navigation |
+| `assets/music/hallway_hustle.wav` | "Hallway Hustle", a 32 second chiptune loop (120 BPM) |
+
+The `assets/` folder is copied next to the executable on every build. If the
+audio device or any file is missing, that sound is skipped and the game keeps
+running. Rapid repeats of the same sound are throttled so a big swarm stays listenable.
+
+## Visual feedback
+
+- Enemies flash white when hit and show floating damage numbers (big hits in gold).
+- The screen shakes on big explosions, elite and boss kills, combo unlocks and when you get hurt.
+- A red pulse around the screen edge shows when you take damage.
 
 ## Code layout
 
@@ -147,11 +190,15 @@ every build. Missing files are skipped, so the game runs without them.
 | `src/weapon.*` | Weapon base class and the 7 base weapons |
 | `src/combo_weapon.*` | The 5 combos and 3 ultimates |
 | `src/items.*` | Item catalogue: names, descriptions, level-up text, flavor hints, combo recipes |
-| `src/effect.*` | Short visual effects (explosions, shockwaves) |
+| `src/effect.*` | Short visual effects (explosions, shockwaves) and damage numbers |
 | `src/pickup.*` | Gold star (XP) drops, magnet pickup, elite chests, re-roll tokens |
 | `src/projectile.*` | Player projectiles and the boss's paper bullets |
 | `src/render.*` | All world drawing (swap shapes for sprites here) |
-| `src/ui.*` | HUD and overlay screens |
+| `src/ui.*` | HUD, level-up picker, banners, toasts, shared UI widgets |
+| `src/menu.*` | Main menu, achievements page, pause and end-of-run screens |
+| `src/achievements.*` | Achievement list and the `save.dat` save file |
+| `src/audio.*` | Sound effects and music (skips missing files gracefully) |
+| `tools/gen_audio.py` | Synthesizes every sound and the music loop into `assets/` |
 | `src/config.h` | Screen, map and global constants |
 
 ## Progress
@@ -161,6 +208,6 @@ every build. Missing files are skipped, so the game runs without them.
 - [x] Stage 3: all enemy types, spawn ramping, boss, win screen
 - [x] Stage 4: combos and ultimates, shared item slots, filler rewards, slower XP curve
 - [x] Stage 4b: combos need both ingredients maxed, hidden recipes with flavor hints, Skip and Re-roll, Devil Dog fire team, Air Cav helicopters
-- [ ] Stage 5: main menu, achievements + save file, pause/stats screens, sound and music, visual polish
+- [x] Stage 5: main menu, achievements + save file, pause/stats screens, sound and music, visual polish
 - [ ] Stage 6: secret stage Operation Homework and Jungle Ops boss
 - [ ] Stage 7: balance pass

@@ -1,6 +1,7 @@
 #include "render.h"
 
 #include <cmath>
+#include <cstdio>
 
 #include "config.h"
 #include "util.h"
@@ -31,8 +32,9 @@ void DrawTextCentered(const char* text, Vector2 center, int fontSize, Color colo
 }
 
 void DrawFloor(const Camera2D& camera) {
-    const float halfW = camera.offset.x / camera.zoom;
-    const float halfH = camera.offset.y / camera.zoom;
+    // Screen half-size plus a margin, so screen shake never reveals an edge.
+    const float halfW = (cfg::kScreenWidth * 0.5f + 32.0f) / camera.zoom;
+    const float halfH = (cfg::kScreenHeight * 0.5f + 32.0f) / camera.zoom;
     const float ext = cfg::kMapHalfExtent;
     const float ts = cfg::kTileSize;
 
@@ -127,7 +129,7 @@ void DrawEnemy(const Enemy& enemy, bool detentionMark) {
 
     Color fill = def.color;
     if (enemy.IsBurning()) fill = ColorLerp(fill, Color{255, 150, 80, 255}, 0.45f);
-    if (enemy.hitFlash > 0.0f) fill = Color{255, 120, 120, 255};
+    if (enemy.hitFlash > 0.0f) fill = ColorLerp(fill, WHITE, 0.8f);  // white hit flash
 
     Color labelColor = redInk;
     float labelYOffset = 0.0f;
@@ -572,6 +574,21 @@ void DrawScissorBlade(Vector2 pos, float angle, float radius) {
                      steel);
     DrawCircleLinesV(pos, radius * 0.4f, Color{220, 90, 110, 255});
     DrawCircleV(pos, 2.0f, Color{60, 60, 70, 255});
+}
+
+void DrawDamageNumber(const DamageNumber& number) {
+    const float life = number.time / DamageNumber::kDuration;
+    const float alpha = life < 0.6f ? 1.0f : 1.0f - (life - 0.6f) / 0.4f;
+    const bool big = number.amount >= 40.0f;
+    // Pop in slightly larger, then settle.
+    int fontSize = (big ? 24 : 18) + (life < 0.15f ? 4 : 0);
+    char buf[16];
+    if (number.amount < 1.0f) std::snprintf(buf, sizeof(buf), "%.1f", number.amount);
+    else std::snprintf(buf, sizeof(buf), "%d", static_cast<int>(number.amount + 0.5f));
+    Color color = big ? Color{255, 210, 70, 255} : Color{255, 255, 255, 255};
+    Vector2 p = number.pos;
+    DrawTextCentered(buf, {p.x + 1.5f, p.y + 1.5f}, fontSize, ColorAlpha(Color{20, 15, 25, 255}, alpha * 0.8f));
+    DrawTextCentered(buf, p, fontSize, ColorAlpha(color, alpha));
 }
 
 }  // namespace render
