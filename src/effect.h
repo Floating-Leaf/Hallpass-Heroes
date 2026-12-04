@@ -22,3 +22,15 @@ struct VisualEffect {
 };
 
 void UpdateEffects(std::vector<VisualEffect>& effects, float dt);
+
+// Floating damage number over a hit enemy.
+struct DamageNumber {
+    Vector2 pos{0.0f, 0.0f};
+    float amount = 0.0f;
+    float time = 0.0f;
+    static constexpr float kDuration = 0.7f;
+};
+
+// Adds a number (oldest dropped past the cap).
+void AddDamageNumber(std::vector<DamageNumber>& numbers, Vector2 pos, float amount);
+void UpdateDamageNumbers(std::vector<DamageNumber>& numbers, float dt);

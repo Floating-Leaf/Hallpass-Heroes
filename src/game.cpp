@@ -3,12 +3,18 @@
 #include <algorithm>
 #include <cstddef>
 
+#include "audio.h"
 #include "config.h"
+#include "menu.h"
 #include "render.h"
 #include "ui.h"
 #include "util.h"
 
-Game::Game() { Reset(); }
+Game::Game() {
+    achievements.Load();
+    Reset();
+    SetState(GameState::MainMenu);
+}
 
 void Game::Reset() {
     state = GameState::Playing;
@@ -38,6 +44,11 @@ void Game::Reset() {
     selectedChoice = 0;
     runTime = 0.0f;
     kills = 0;
+    damageNumbers.clear();
+    shakeTrauma = 0.0f;
+    shakeOffset = {0.0f, 0.0f};
+    hurtFlash = 0.0f;
+    hurtSoundDamage_ = 0.0f;
     ApplyPassiveStats();
 
     camera = Camera2D{};
@@ -48,17 +59,39 @@ void Game::Reset() {
 }
 
 void Game::Update(float dt) {
+    if (IsKeyPressed(KEY_M)) audio::ToggleMute();
+
+    // Achievement toasts run on real time so they also show over menus.
+    if (!toastQueue.empty()) {
+        toastTimer += dt;
+        if (toastTimer >= kToastDuration) {
+            toastQueue.erase(toastQueue.begin());
+            toastTimer = 0.0f;
+        }
+    }
+    if (menuInputDelay_ > 0.0f) menuInputDelay_ -= dt;
+
     switch (state) {
+        case GameState::MainMenu:
+            menuTime += dt;
+            UpdateMainMenu();
+            break;
+
+        case GameState::Achievements:
+            menuTime += dt;
+            UpdateAchievementsPage();
+            break;
+
         case GameState::Playing:
             if (IsKeyPressed(KEY_ESCAPE)) {
-                state = GameState::Paused;
+                SetState(GameState::Paused);
                 return;
             }
             UpdatePlaying(dt);
             break;
 
         case GameState::Paused:
-            if (IsKeyPressed(KEY_ESCAPE)) state = GameState::Playing;
+            UpdatePaused();
             break;
 
         case GameState::LevelUp:
@@ -67,9 +100,101 @@ void Game::Update(float dt) {
 
         case GameState::GameOver:
         case GameState::Victory:
-            if (IsKeyPressed(KEY_ENTER)) Reset();
+            UpdateRunOver();
             break;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Menus
+// ---------------------------------------------------------------------------
+
+void Game::SetState(GameState next) {
+    state = next;
+    menuSelection = 0;
+    menuInputDelay_ = 0.3f;  // a key held from gameplay should not click a button
+}
+
+void Game::UpdateMainMenu() {
+    if (menuInputDelay_ > 0.0f) return;
+    switch (menu::Navigate(menuSelection, menu::kMainMenuButtons, menu::MainMenuButton)) {
+        case 0:
+            Reset();
+            SetState(GameState::Playing);
+            break;
+        case 1: SetState(GameState::Achievements); break;
+        case 2: quitRequested = true; break;
+        default: break;
+    }
+}
+
+void Game::UpdateAchievementsPage() {
+    if (menuInputDelay_ > 0.0f) return;
+    bool back = IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE);
+    if (menu::Navigate(menuSelection, 1, [](int) { return menu::AchievementsBackButton(); }) == 0) back = true;
+    if (back) {
+        audio::Play(audio::Sfx::MenuSelect);
+        SetState(GameState::MainMenu);
+        menuSelection = 1;
+    }
+}
+
+void Game::UpdatePaused() {
+    if (IsKeyPressed(KEY_ESCAPE)) {
+        state = GameState::Playing;
+        return;
+    }
+    if (menuInputDelay_ > 0.0f) return;
+    switch (menu::Navigate(menuSelection, menu::kPauseButtons, menu::PauseButton)) {
+        case 0: state = GameState::Playing; break;
+        case 1:
+            Reset();
+            SetState(GameState::Playing);
+            break;
+        case 2: SetState(GameState::MainMenu); break;
+        default: break;
+    }
+}
+
+void Game::UpdateRunOver() {
+    if (menuInputDelay_ > 0.0f) return;
+    int action = menu::Navigate(menuSelection, menu::kEndButtons, menu::EndButton);
+    if (IsKeyPressed(KEY_ESCAPE)) action = 1;
+    if (action == 0) {
+        Reset();
+        SetState(GameState::Playing);
+    } else if (action == 1) {
+        SetState(GameState::MainMenu);
+    }
+}
+
+void Game::EndRun(bool won) {
+    UnlockAchievement(AchievementId::FirstDay);
+    if (!won) return;
+    UnlockAchievement(AchievementId::HonorRoll);
+    if (PassiveLevel(PassiveId::Detention) > 0) UnlockAchievement(AchievementId::DetentionSurvivor);
+    if (skipsUsed == 0) UnlockAchievement(AchievementId::PerfectAttendance);
+}
+
+void Game::UnlockAchievement(AchievementId id) {
+    if (!achievements.Unlock(id)) return;
+    toastQueue.push_back(id);
+    audio::Play(audio::Sfx::Achievement);
+}
+
+// ---------------------------------------------------------------------------
+// Feedback: screen shake, damage numbers
+// ---------------------------------------------------------------------------
+
+void Game::AddShake(float amount) { shakeTrauma = fminf(1.0f, shakeTrauma + amount); }
+
+void Game::UpdateFeedback(float dt) {
+    constexpr float kMaxShake = 16.0f;  // px at full trauma
+    shakeTrauma = fmaxf(0.0f, shakeTrauma - 1.6f * dt);
+    const float s = kMaxShake * shakeTrauma * shakeTrauma;
+    shakeOffset = {util::RandFloat(-s, s), util::RandFloat(-s, s)};
+    if (hurtFlash > 0.0f) hurtFlash -= dt;
+    UpdateDamageNumbers(damageNumbers, dt);
 }
 
 void Game::UpdatePlaying(float dt) {
@@ -80,7 +205,10 @@ void Game::UpdatePlaying(float dt) {
     player.Update(dt);
     spawner.Update(*this, dt);
     UpdateEnemies(*this, dt);
+    const float hpBefore = player.hp;
+    const size_t shotsBefore = projectiles.size();
     for (auto& weapon : weapons) weapon->Update(*this, dt);
+    if (projectiles.size() > shotsBefore) audio::Play(audio::Sfx::Shoot);
     UpdateProjectiles(*this, dt);
     UpdateEnemyBullets(*this, dt);
     UpdateEffects(effects, dt);
@@ -91,14 +219,31 @@ void Game::UpdatePlaying(float dt) {
     pendingLevelUps += UpdateChests(*this);  // chests give a free level-up
     rerolls += UpdateRerollPickups(*this, dt);
 
+    // Getting hurt: shake, red flash and an "oof" every few points of damage.
+    const float lost = hpBefore - player.hp;
+    if (lost > 0.0f) {
+        hurtFlash = 0.3f;
+        AddShake(fminf(0.35f, lost * 0.04f));
+        hurtSoundDamage_ += lost;
+        if (hurtSoundDamage_ >= 3.0f) {
+            hurtSoundDamage_ = 0.0f;
+            audio::Play(audio::Sfx::PlayerHurt);
+        }
+    }
+    UpdateFeedback(dt);
+
     camera.target = player.pos;
+    camera.offset = Vector2Add({cfg::kScreenWidth * 0.5f, cfg::kScreenHeight * 0.5f}, shakeOffset);
 
     if (bossDefeated) {
-        state = GameState::Victory;
+        SetState(GameState::Victory);
+        EndRun(true);
         return;
     }
     if (player.IsDead()) {
-        state = GameState::GameOver;
+        audio::Play(audio::Sfx::PlayerHurt);
+        SetState(GameState::GameOver);
+        EndRun(false);
         return;
     }
     if (pendingLevelUps > 0) OpenLevelUp();
@@ -173,6 +318,7 @@ Weapon* Game::FindWeapon(WeaponId id) const {
 // ---------------------------------------------------------------------------
 
 void Game::OpenLevelUp() {
+    audio::Play(audio::Sfx::LevelUp);
     GenerateChoices();
     selectedChoice = 0;
     levelUpInputDelay = 0.35f;
@@ -275,6 +421,9 @@ void Game::FormCombo(const Recipe& recipe) {
 
     banner.id = recipe.result;
     banner.timer = kBannerDuration;
+    audio::Play(audio::Sfx::Combo);
+    AddShake(0.45f);
+    UnlockAchievement(AchievementForWeapon(recipe.result));
 }
 
 void Game::PickChoice(int index) {
@@ -368,6 +517,10 @@ bool Game::DamageEnemy(Enemy& enemy, float damage, Vector2 knockDir, float knock
     if (!enemy.alive) return false;
     enemy.hp -= damage;
     enemy.hitFlash = 0.1f;
+    if (damage > 0.0f) {
+        AddDamageNumber(damageNumbers, {enemy.pos.x, enemy.pos.y - enemy.Radius()}, damage);
+        audio::Play(audio::Sfx::Hit);
+    }
     float force = knockForce * (1.0f - enemy.knockbackResist);
     enemy.knockVel = Vector2Add(enemy.knockVel, Vector2Scale(knockDir, force));
     if (enemy.hp <= 0.0f) {
@@ -429,6 +582,8 @@ void Game::AddEffect(EffectKind kind, Vector2 pos, float radius, float duration)
     fx.radius = radius;
     fx.duration = duration;
     effects.push_back(fx);
+    if (kind == EffectKind::Shockwave) AddShake(0.25f);
+    else if (radius >= 50.0f) AddShake(0.05f);
 }
 
 void Game::SpawnEnemyBullet(Vector2 pos, Vector2 vel, float damage) {
@@ -445,6 +600,9 @@ void Game::SpawnEnemyBullet(Vector2 pos, Vector2 vel, float damage) {
 void Game::OnEnemyKilled(Enemy& enemy) {
     enemy.alive = false;
     ++kills;
+    audio::Play(audio::Sfx::EnemyDeath);
+    if (enemy.IsBoss()) AddShake(0.9f);
+    else if (enemy.IsElite()) AddShake(0.3f);
 
     switch (enemy.type) {
         case EnemyType::Essay:
@@ -495,6 +653,19 @@ void Game::Draw() const {
     BeginDrawing();
     ClearBackground(render::kOutOfBoundsColor);
 
+    if (state == GameState::MainMenu) {
+        menu::DrawMainMenu(*this);
+    } else if (state == GameState::Achievements) {
+        menu::DrawAchievements(*this);
+    } else {
+        DrawRun();
+    }
+    ui::DrawAchievementToast(*this);
+
+    EndDrawing();
+}
+
+void Game::DrawRun() const {
     BeginMode2D(camera);
     render::DrawFloor(camera);
     for (const XpStar& s : xpStars) render::DrawXpStar(s.pos, s.value, runTime);
@@ -513,15 +684,15 @@ void Game::Draw() const {
     for (const VisualEffect& fx : effects) render::DrawEffect(fx);
     render::DrawPlayer(player);
     for (const EnemyBullet& b : enemyBullets) render::DrawEnemyBullet(b);
+    for (const DamageNumber& n : damageNumbers) render::DrawDamageNumber(n);
     EndMode2D();
 
+    ui::DrawHurtFlash(*this);
     ui::DrawHud(*this);
     ui::DrawOffscreenMarkers(*this);
     if (state == GameState::Playing || state == GameState::Paused) ui::DrawComboBanner(*this);
     if (state == GameState::LevelUp) ui::DrawLevelUp(*this);
-    if (state == GameState::Paused) ui::DrawPauseOverlay();
-    if (state == GameState::GameOver) ui::DrawGameOver(*this);
-    if (state == GameState::Victory) ui::DrawVictory(*this);
-
-    EndDrawing();
+    if (state == GameState::Paused) menu::DrawPause(*this);
+    if (state == GameState::GameOver) menu::DrawGameOver(*this);
+    if (state == GameState::Victory) menu::DrawVictory(*this);
 }
