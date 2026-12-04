@@ -14,7 +14,11 @@ void Game::Reset() {
     player.Reset();
     enemies.clear();
     projectiles.clear();
+    enemyBullets.clear();
     xpStars.clear();
+    chests.clear();
+    pendingEnemies_.clear();
+    bossDefeated = false;
     weapons.clear();
     weapons.push_back(CreateWeapon(WeaponId::Pencil));
     passiveLevels.fill(0);
@@ -52,7 +56,8 @@ void Game::Update(float dt) {
             break;
 
         case GameState::GameOver:
-            if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) Reset();
+        case GameState::Victory:
+            if (IsKeyPressed(KEY_ENTER)) Reset();
             break;
     }
 }
@@ -66,13 +71,19 @@ void Game::UpdatePlaying(float dt) {
     UpdateEnemies(*this, dt);
     for (auto& weapon : weapons) weapon->Update(*this, dt);
     UpdateProjectiles(*this, dt);
+    UpdateEnemyBullets(*this, dt);
     RemoveDead();
 
     int xp = UpdateXpStars(*this, dt);
     if (xp > 0) pendingLevelUps += player.AddXp(xp);
+    pendingLevelUps += UpdateChests(*this);  // chests give a free level-up
 
     camera.target = player.pos;
 
+    if (bossDefeated) {
+        state = GameState::Victory;
+        return;
+    }
     if (player.IsDead()) {
         state = GameState::GameOver;
         return;
@@ -255,15 +266,71 @@ bool Game::DamageEnemy(Enemy& enemy, float damage, Vector2 knockDir, float knock
     return false;
 }
 
+Enemy* Game::FindEnemyById(int id) {
+    for (Enemy& e : enemies) {
+        if (e.id == id) return e.alive ? &e : nullptr;
+    }
+    return nullptr;
+}
+
+const Enemy* Game::FindBoss() const {
+    for (const Enemy& e : enemies) {
+        if (e.alive && e.IsBoss()) return &e;
+    }
+    for (const Enemy& e : pendingEnemies_) {
+        if (e.IsBoss()) return &e;
+    }
+    return nullptr;
+}
+
+void Game::SpawnEnemy(EnemyType type, Vector2 pos) {
+    const bool important = type == EnemyType::GroupProject || type == EnemyType::FinalExam;
+    if (!important && enemies.size() + pendingEnemies_.size() >= static_cast<size_t>(cfg::kMaxEnemies)) return;
+    pendingEnemies_.push_back(MakeEnemy(type, pos, Spawner::HpMultiplier(runTime), spawner.NextId()));
+}
+
+void Game::SpawnEnemyBullet(Vector2 pos, Vector2 vel, float damage) {
+    constexpr size_t kMaxBullets = 600;
+    if (enemyBullets.size() >= kMaxBullets) return;
+    EnemyBullet b;
+    b.pos = pos;
+    b.vel = vel;
+    b.damage = damage;
+    b.spin = util::RandFloat(0.0f, 2.0f * PI);
+    enemyBullets.push_back(b);
+}
+
 void Game::OnEnemyKilled(Enemy& enemy) {
     enemy.alive = false;
     ++kills;
-    DropXpStar(xpStars, enemy.pos, enemy.xpValue);
+
+    switch (enemy.type) {
+        case EnemyType::Essay:
+            // Splits into three Pages.
+            for (int i = 0; i < 3; ++i) {
+                Vector2 offset = Vector2Scale(util::FromAngle(i * 2.0f * PI / 3.0f + util::RandFloat(0, 1)), 14.0f);
+                SpawnEnemy(EnemyType::Page, Vector2Add(enemy.pos, offset));
+            }
+            break;
+        case EnemyType::GroupProject:
+            chests.push_back(Chest{enemy.pos, true});
+            break;
+        case EnemyType::FinalExam:
+            bossDefeated = true;
+            break;
+        default:
+            break;
+    }
+
+    if (enemy.xpValue > 0) DropXpStar(xpStars, enemy.pos, enemy.xpValue);
 }
 
 void Game::RemoveDead() {
     enemies.erase(std::remove_if(enemies.begin(), enemies.end(), [](const Enemy& e) { return !e.alive; }),
                   enemies.end());
+    // Enemies spawned during the frame (summons, Essay pages) join now.
+    enemies.insert(enemies.end(), pendingEnemies_.begin(), pendingEnemies_.end());
+    pendingEnemies_.clear();
     projectiles.erase(
         std::remove_if(projectiles.begin(), projectiles.end(), [](const Projectile& p) { return !p.alive; }),
         projectiles.end());
@@ -276,16 +343,25 @@ void Game::Draw() const {
     BeginMode2D(camera);
     render::DrawFloor(camera);
     for (const XpStar& s : xpStars) render::DrawXpStar(s.pos, s.value, runTime);
-    for (const Enemy& e : enemies) render::DrawEnemy(e);
+    for (const Chest& c : chests) render::DrawChest(c.pos, runTime);
+    for (const Enemy& e : enemies) {
+        if (!e.IsElite() && !e.IsBoss()) render::DrawEnemy(e);
+    }
+    for (const Enemy& e : enemies) {  // big ones on top
+        if (e.IsElite() || e.IsBoss()) render::DrawEnemy(e);
+    }
     for (const auto& weapon : weapons) weapon->Draw(*this);
     for (const Projectile& p : projectiles) render::DrawProjectile(p);
     render::DrawPlayer(player);
+    for (const EnemyBullet& b : enemyBullets) render::DrawEnemyBullet(b);
     EndMode2D();
 
     ui::DrawHud(*this);
+    ui::DrawOffscreenMarkers(*this);
     if (state == GameState::LevelUp) ui::DrawLevelUp(*this);
     if (state == GameState::Paused) ui::DrawPauseOverlay();
     if (state == GameState::GameOver) ui::DrawGameOver(*this);
+    if (state == GameState::Victory) ui::DrawVictory(*this);
 
     EndDrawing();
 }

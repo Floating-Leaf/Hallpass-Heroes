@@ -33,3 +33,25 @@ void UpdateProjectiles(Game& game, float dt) {
         }
     }
 }
+
+void UpdateEnemyBullets(Game& game, float dt) {
+    Player& player = game.player;
+    for (EnemyBullet& b : game.enemyBullets) {
+        if (!b.alive) continue;
+        b.pos = Vector2Add(b.pos, Vector2Scale(b.vel, dt));
+        b.spin += dt * 6.0f;
+        b.life -= dt;
+        if (b.life <= 0.0f) {
+            b.alive = false;
+            continue;
+        }
+        float hitDist = b.radius + player.radius * 0.8f;  // slightly forgiving hitbox
+        if (Vector2LengthSqr(Vector2Subtract(player.pos, b.pos)) > hitDist * hitDist) continue;
+        if (player.IsInvulnerable()) continue;
+        player.TakeDamage(b.damage);
+        b.alive = false;
+    }
+    game.enemyBullets.erase(std::remove_if(game.enemyBullets.begin(), game.enemyBullets.end(),
+                                           [](const EnemyBullet& b) { return !b.alive; }),
+                            game.enemyBullets.end());
+}

@@ -17,6 +17,8 @@ void DrawPlayer(const Player& player);
 void DrawEnemy(const Enemy& enemy);
 void DrawProjectile(const Projectile& projectile);
 void DrawXpStar(Vector2 pos, int value, float time);
+void DrawChest(Vector2 pos, float time);
+void DrawEnemyBullet(const EnemyBullet& bullet);
 
 // Weapon visuals.
 void DrawDog(Vector2 pos, Vector2 facing, bool biting);

@@ -168,22 +168,69 @@ void DogWeapon::AddDog(Vector2 near) {
     dogs_.push_back(d);
 }
 
+namespace {
+constexpr float kDogLeashRange = 420.0f;  // dogs only chase enemies this close to the player
+constexpr float kDogLoseRange = 520.0f;   // a locked target is dropped beyond this (hysteresis)
+}  // namespace
+
+bool DogWeapon::TargetSharedWithEarlierDog(size_t dogIndex) const {
+    int id = dogs_[dogIndex].targetId;
+    if (id == 0) return false;
+    for (size_t j = 0; j < dogIndex; ++j) {
+        if (dogs_[j].targetId == id) return true;
+    }
+    return false;
+}
+
+Enemy* DogWeapon::PickTarget(Game& game, const Dog& dog, size_t dogIndex, bool* isFree) const {
+    Enemy* bestFree = nullptr;
+    Enemy* bestAny = nullptr;
+    float bestFreeDist = 0.0f;
+    float bestAnyDist = 0.0f;
+    for (Enemy& e : game.enemies) {
+        if (!e.alive) continue;
+        if (Vector2DistanceSqr(e.pos, game.player.pos) > kDogLeashRange * kDogLeashRange) continue;
+        float d = Vector2DistanceSqr(e.pos, dog.pos);
+        if (!bestAny || d < bestAnyDist) {
+            bestAny = &e;
+            bestAnyDist = d;
+        }
+        bool taken = false;
+        for (size_t j = 0; j < dogs_.size(); ++j) {
+            if (j != dogIndex && dogs_[j].targetId == e.id) taken = true;
+        }
+        if (!taken && (!bestFree || d < bestFreeDist)) {
+            bestFree = &e;
+            bestFreeDist = d;
+        }
+    }
+    if (isFree) *isFree = bestFree != nullptr;
+    return bestFree ? bestFree : bestAny;
+}
+
 void DogWeapon::Update(Game& game, float dt) {
-    if (dogs_.empty()) AddDog(game.player.pos);
+    while (static_cast<int>(dogs_.size()) < dogCount_) AddDog(game.player.pos);
 
     const float reach = 18.0f;
-    const float leashRange = 420.0f;  // dogs only chase enemies near the player
 
     for (size_t i = 0; i < dogs_.size(); ++i) {
         Dog& dog = dogs_[i];
         dog.biteTimer -= dt * game.AttackSpeedMultiplier();
         if (dog.biteAnim > 0.0f) dog.biteAnim -= dt;
 
-        // Each dog picks a different target when it can.
-        std::vector<Enemy*> near = game.FindNearestEnemies(dog.pos, leashRange, static_cast<int>(dogs_.size()));
-        Enemy* target = nullptr;
-        if (!near.empty()) target = near[i % near.size()];
-        if (target && Vector2Distance(target->pos, game.player.pos) > leashRange) target = nullptr;
+        // Stay locked on the current target until it dies or strays too far from the player.
+        Enemy* target = dog.targetId ? game.FindEnemyById(dog.targetId) : nullptr;
+        if (target && Vector2Distance(target->pos, game.player.pos) > kDogLoseRange) target = nullptr;
+        if (!target) {
+            target = PickTarget(game, dog, i);
+        } else if (TargetSharedWithEarlierDog(i)) {
+            // Two dogs on one enemy (e.g. it was the only one around): spread out
+            // as soon as there is an unclaimed enemy. The new lock is unshared, so this never flip-flops.
+            bool isFree = false;
+            Enemy* other = PickTarget(game, dog, i, &isFree);
+            if (other && isFree) target = other;
+        }
+        dog.targetId = target ? target->id : 0;
 
         Vector2 goal;
         if (target) {
@@ -218,6 +265,7 @@ void DogWeapon::Update(Game& game, float dt) {
                 Vector2 knock = util::SafeNormalize(Vector2Subtract(e.pos, dog.pos));
                 if (game.DamageEnemy(e, damage, knock, 120.0f)) game.player.Heal(healPerKill_);
             }
+            if (!target->alive) dog.targetId = 0;
         }
     }
 }
@@ -232,7 +280,7 @@ void DogWeapon::OnLevelUp(int newLevel) {
         case 2: speed_ *= 1.25f; break;
         case 3: biteCooldown_ *= 0.75f; break;
         case 4: biteRadius_ *= 2.0f; healPerKill_ += 1.0f; break;
-        case 5: dogs_.push_back(dogs_.empty() ? Dog{} : dogs_.front()); break;
+        case 5: dogCount_ += 1; break;
         default: break;
     }
 }

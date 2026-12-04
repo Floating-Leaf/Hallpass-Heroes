@@ -8,6 +8,7 @@
 #include "raylib.h"
 
 class Game;
+struct Enemy;
 
 // Base class for all auto-firing weapons.
 // Each level adds damage plus one of: count, size, speed or cooldown.
@@ -117,10 +118,16 @@ private:
         Vector2 facing{1.0f, 0.0f};
         float biteTimer = 0.0f;
         float biteAnim = 0.0f;  // > 0 right after a bite
+        int targetId = 0;       // enemy this dog is locked onto (0 = none)
     };
     void AddDog(Vector2 near);
+    // Nearest enemy to `dog` within the leash, preferring ones no other dog is chasing.
+    // `isFree` reports whether the result is unclaimed by the other dogs.
+    Enemy* PickTarget(Game& game, const Dog& dog, size_t dogIndex, bool* isFree = nullptr) const;
+    bool TargetSharedWithEarlierDog(size_t dogIndex) const;
 
     std::vector<Dog> dogs_;
+    int dogCount_ = 1;
     float damage_ = 14.0f;
     float biteCooldown_ = 0.75f;
     float speed_ = 320.0f;

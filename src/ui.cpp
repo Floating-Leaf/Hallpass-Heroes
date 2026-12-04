@@ -6,6 +6,7 @@
 #include "config.h"
 #include "game.h"
 #include "render.h"
+#include "util.h"
 
 namespace ui {
 
@@ -93,6 +94,19 @@ void DrawHud(const Game& game) {
     // Timer (top-center).
     std::string time = FormatTime(game.runTime);
     render::DrawTextCentered(time.c_str(), {cfg::kScreenWidth * 0.5f, 38}, 32, kText);
+
+    // Boss HP bar, or a countdown warning just before it shows up.
+    if (const Enemy* boss = game.FindBoss()) {
+        Rectangle bar{cfg::kScreenWidth * 0.5f - 300, 66, 600, 20};
+        DrawBar(bar, boss->hp / boss->maxHp, Color{200, 30, 40, 255}, Color{50, 15, 20, 230});
+        render::DrawTextCentered(GetEnemyDef(boss->type).name, {cfg::kScreenWidth * 0.5f, bar.y + 10}, 16, kText);
+    } else if (!game.spawner.BossSpawned() && game.runTime >= Spawner::kBossTime - 20.0f) {
+        int secs = static_cast<int>(Spawner::kBossTime - game.runTime) + 1;
+        std::snprintf(buf, sizeof(buf), "THE FINAL EXAM BEGINS IN %d", secs);
+        bool blink = static_cast<int>(game.runTime * 4.0f) % 2 == 0;
+        render::DrawTextCentered(buf, {cfg::kScreenWidth * 0.5f, 80}, 28,
+                                 blink ? Color{240, 60, 60, 255} : Color{255, 200, 80, 255});
+    }
 
     // Kills (top-right).
     std::snprintf(buf, sizeof(buf), "Kills: %d", game.kills);
@@ -193,6 +207,38 @@ void DrawLevelUp(const Game& game) {
     }
 }
 
+// Time, kills, level and owned items, centered under `top`.
+void DrawRunStats(const Game& game, float top) {
+    const float cx = cfg::kScreenWidth * 0.5f;
+    DrawRectangleRec({cx - 380, top - 30, 760, 330}, Color{20, 20, 30, 235});
+    DrawRectangleLinesEx({cx - 380, top - 30, 760, 330}, 2.0f, Color{90, 90, 110, 255});
+    char buf[96];
+    std::string time = FormatTime(game.runTime);
+    std::snprintf(buf, sizeof(buf), "Time: %s     Kills: %d     Level: %d", time.c_str(), game.kills,
+                  game.player.level);
+    render::DrawTextCentered(buf, {cx, top}, 26, kText);
+
+    // Weapons in the left column, passives in the right.
+    float y = top + 45;
+    render::DrawTextCentered("WEAPONS", {cx - 170, y}, 20, Color{250, 210, 80, 255});
+    render::DrawTextCentered("PASSIVES", {cx + 170, y}, 20, Color{250, 210, 80, 255});
+    float wy = y + 28;
+    for (const auto& w : game.weapons) {
+        std::snprintf(buf, sizeof(buf), "%s  Lv %d", w->Name(), w->Level());
+        render::DrawTextCentered(buf, {cx - 170, wy}, 20, GetWeaponInfo(w->Id()).color);
+        wy += 24;
+    }
+    float py = y + 28;
+    for (int i = 0; i < kPassiveCount; ++i) {
+        if (game.passiveLevels[i] <= 0) continue;
+        const ItemInfo& info = GetPassiveInfo(static_cast<PassiveId>(i));
+        std::snprintf(buf, sizeof(buf), "%s  Lv %d", info.name, game.passiveLevels[i]);
+        render::DrawTextCentered(buf, {cx + 170, py}, 20, info.color);
+        py += 24;
+    }
+    if (py == y + 28) render::DrawTextCentered("(none)", {cx + 170, py}, 20, Color{150, 150, 160, 255});
+}
+
 void DrawPauseOverlay() {
     DimScreen(150);
     Vector2 c{cfg::kScreenWidth * 0.5f, cfg::kScreenHeight * 0.5f};
@@ -201,21 +247,51 @@ void DrawPauseOverlay() {
 }
 
 void DrawGameOver(const Game& game) {
-    DimScreen(180);
-    Vector2 c{cfg::kScreenWidth * 0.5f, cfg::kScreenHeight * 0.5f};
-    render::DrawTextCentered("BURIED IN HOMEWORK", {c.x, c.y - 110}, 56, Color{235, 70, 70, 255});
-    render::DrawTextCentered("GAME OVER", {c.x, c.y - 55}, 30, kText);
+    DimScreen(215);
+    const float cx = cfg::kScreenWidth * 0.5f;
+    render::DrawTextCentered("BURIED IN HOMEWORK", {cx, 150}, 56, Color{235, 70, 70, 255});
+    render::DrawTextCentered("GAME OVER", {cx, 205}, 30, kText);
+    DrawRunStats(game, 270);
+    render::DrawTextCentered("Press Enter to try again", {cx, 640}, 24, Color{250, 210, 80, 255});
+}
 
-    char buf[64];
-    std::string time = FormatTime(game.runTime);
-    std::snprintf(buf, sizeof(buf), "Time survived: %s", time.c_str());
-    render::DrawTextCentered(buf, {c.x, c.y + 10}, 26, kText);
-    std::snprintf(buf, sizeof(buf), "Homework destroyed: %d", game.kills);
-    render::DrawTextCentered(buf, {c.x, c.y + 45}, 26, kText);
-    std::snprintf(buf, sizeof(buf), "Reached level %d", game.player.level);
-    render::DrawTextCentered(buf, {c.x, c.y + 80}, 26, kText);
+void DrawVictory(const Game& game) {
+    DimScreen(215);
+    const float cx = cfg::kScreenWidth * 0.5f;
+    render::DrawTextCentered("YOU PASSED THE FINAL EXAM!", {cx, 150}, 52, Color{120, 230, 120, 255});
+    render::DrawTextCentered("School's out. You survived the homework.", {cx, 205}, 26, kText);
+    DrawRunStats(game, 270);
+    render::DrawTextCentered("Press Enter to play again", {cx, 640}, 24, Color{250, 210, 80, 255});
+}
 
-    render::DrawTextCentered("Press Enter to try again", {c.x, c.y + 140}, 24, Color{250, 210, 80, 255});
+void DrawOffscreenMarkers(const Game& game) {
+    if (game.state != GameState::Playing && game.state != GameState::Paused) return;
+    const float margin = 30.0f;
+    const Vector2 center{cfg::kScreenWidth * 0.5f, cfg::kScreenHeight * 0.5f};
+
+    auto marker = [&](Vector2 world, Color color, const char* label) {
+        Vector2 sp = GetWorldToScreen2D(world, game.camera);
+        if (sp.x >= 0 && sp.x <= cfg::kScreenWidth && sp.y >= 0 && sp.y <= cfg::kScreenHeight) return;
+        Vector2 dir = util::SafeNormalize(Vector2Subtract(sp, center));
+        // Scale the direction until it touches the screen border (minus margin).
+        float sx = dir.x != 0.0f ? (center.x - margin) / fabsf(dir.x) : 1e9f;
+        float sy = dir.y != 0.0f ? (center.y - margin) / fabsf(dir.y) : 1e9f;
+        Vector2 p = Vector2Add(center, Vector2Scale(dir, fminf(sx, sy)));
+        p.y = fmaxf(p.y, 110.0f);  // keep clear of the timer / boss bar
+        Vector2 side{-dir.y, dir.x};
+        Vector2 tip = Vector2Add(p, Vector2Scale(dir, 14.0f));
+        Vector2 l = Vector2Add(p, Vector2Scale(side, 10.0f));
+        Vector2 r = Vector2Subtract(p, Vector2Scale(side, 10.0f));
+        DrawTriangle(tip, r, l, color);
+        DrawTriangle(tip, l, r, color);
+        render::DrawTextCentered(label, Vector2Subtract(p, Vector2Scale(dir, 18.0f)), 14, color);
+    };
+
+    for (const Chest& chest : game.chests) marker(chest.pos, GOLD, "CHEST");
+    for (const Enemy& e : game.enemies) {
+        if (e.IsBoss()) marker(e.pos, Color{240, 60, 60, 255}, "BOSS");
+        else if (e.IsElite()) marker(e.pos, Color{255, 160, 60, 255}, "ELITE");
+    }
 }
 
 }  // namespace ui

@@ -15,9 +15,18 @@ struct XpStar {
     bool alive = true;
 };
 
+// Dropped by elites. Touching it grants a free level-up.
+struct Chest {
+    Vector2 pos{0.0f, 0.0f};
+    bool alive = true;
+};
+
 // Drops a star, merging into a nearby one when the floor gets crowded.
 void DropXpStar(std::vector<XpStar>& stars, Vector2 pos, int value);
 
 // Pulls stars in when inside the pickup radius and collects them on touch.
 // Returns the XP collected this frame.
 int UpdateXpStars(Game& game, float dt);
+
+// Collects chests the player touches. Returns how many were opened.
+int UpdateChests(Game& game);

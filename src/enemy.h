@@ -4,9 +4,14 @@
 
 class Game;
 
-// Only Worksheet exists in stage 1; more types are added in stage 3.
 enum class EnemyType {
-    Worksheet,
+    Worksheet,     // basic, slow, low HP
+    PopQuiz,       // fast, very low HP, comes in groups
+    Textbook,      // slow tank, knocks the player back
+    Essay,         // splits into 3 Pages on death
+    Page,          // small fragment of an Essay
+    GroupProject,  // elite: summons Worksheets, drops a chest
+    FinalExam,     // boss
     Count
 };
 
@@ -14,13 +19,14 @@ enum class EnemyType {
 // difficulty scaling can modify them.
 struct EnemyDef {
     const char* name;
-    const char* label;   // short text drawn on the enemy
+    const char* label;      // short text drawn on the enemy
     float hp;
-    float speed;         // px/s
-    float size;          // side length of the square body
-    float contactDps;    // damage per second while touching the player
+    float speed;            // px/s
+    float size;             // side length of the square body
+    float contactDps;       // damage per second while touching the player
     float knockbackResist;  // 0 = full knockback, 1 = immune
-    int xpValue;         // gold stars dropped on death
+    int xpValue;            // gold stars dropped on death
+    bool scalesWithTime;    // HP multiplied by the per-minute ramp (false for the boss)
     Color color;
 };
 
@@ -44,8 +50,18 @@ struct Enemy {
     int xpValue = 1;
     bool alive = true;
 
+    // Behaviour timers (meaning depends on type).
+    float attackTimer = 0.0f;  // boss: next pattern; textbook: shove cooldown
+    float summonTimer = 0.0f;  // elites/boss: next summon
+    float burstTimer = 0.0f;   // boss: time left in a spiral burst
+    float burstEmit = 0.0f;    // boss: time until next spiral shot
+    float spiralAngle = 0.0f;
+    int patternIndex = 0;
+
     float Radius() const { return size * 0.5f; }
     bool IsBurning() const { return burnTimer > 0.0f; }
+    bool IsElite() const { return type == EnemyType::GroupProject; }
+    bool IsBoss() const { return type == EnemyType::FinalExam; }
     // Sets the enemy on fire; keeps the stronger burn if already burning.
     void Ignite(float dps, float duration) {
         if (dps > burnDps || burnTimer <= 0.0f) burnDps = dps;
@@ -55,6 +71,6 @@ struct Enemy {
 
 Enemy MakeEnemy(EnemyType type, Vector2 pos, float hpMultiplier, int id);
 
-// Moves enemies toward the player, keeps them from stacking and applies
-// contact damage to the player.
+// Moves enemies toward the player, runs per-type behaviour (summons, boss
+// patterns, shoves), keeps them from stacking and applies contact damage.
 void UpdateEnemies(Game& game, float dt);
