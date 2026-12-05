@@ -49,8 +49,23 @@ std::array<MusicSlot, static_cast<int>(Track::Count)> gTracks = {{
 
 bool gReady = false;
 bool gMuted = false;
+float gMasterVolume = 1.0f;
+float gMusicVolume = 1.0f;
+float gSfxVolume = 1.0f;
 bool gMusicPlaying = false;
 int gCurrent = static_cast<int>(Track::Hallway);  // track that is (or would be) playing
+
+void ApplyVolumes() {
+    if (!gReady) return;
+    SetMasterVolume(gMuted ? 0.0f : gMasterVolume);
+    for (SfxSlot& s : gSfx) {
+        if (!s.loaded) continue;
+        for (Sound& v : s.voices) SetSoundVolume(v, s.volume * gSfxVolume);
+    }
+    for (MusicSlot& m : gTracks) {
+        if (m.loaded) SetMusicVolume(m.stream, m.volume * gMusicVolume);
+    }
+}
 
 }  // namespace
 
@@ -66,20 +81,15 @@ void Init() {
         s.base = LoadSound(s.file);
         if (s.base.frameCount == 0) continue;
         s.loaded = true;
-        for (Sound& v : s.voices) {
-            v = LoadSoundAlias(s.base);
-            SetSoundVolume(v, s.volume);
-        }
+        for (Sound& v : s.voices) v = LoadSoundAlias(s.base);
     }
     for (MusicSlot& m : gTracks) {
         if (!FileExists(m.file)) continue;
         m.stream = LoadMusicStream(m.file);
         m.loaded = m.stream.frameCount > 0;
-        if (m.loaded) {
-            m.stream.looping = true;
-            SetMusicVolume(m.stream, m.volume);
-        }
+        if (m.loaded) m.stream.looping = true;
     }
+    ApplyVolumes();
 }
 
 void Shutdown() {
@@ -132,9 +142,16 @@ void SetTrack(Track track) {
     PlayMusic();
 }
 
+void SetVolumes(float master, float music, float sfx) {
+    gMasterVolume = Clamp(master, 0.0f, 1.0f);
+    gMusicVolume = Clamp(music, 0.0f, 1.0f);
+    gSfxVolume = Clamp(sfx, 0.0f, 1.0f);
+    ApplyVolumes();
+}
+
 void ToggleMute() {
     gMuted = !gMuted;
-    if (gReady) SetMasterVolume(gMuted ? 0.0f : 1.0f);
+    ApplyVolumes();
 }
 
 bool IsMuted() { return gMuted; }

@@ -7,11 +7,13 @@
 #include "config.h"
 #include "menu.h"
 #include "render.h"
+#include "save_file.h"
 #include "ui.h"
 #include "util.h"
 
 Game::Game() {
-    achievements.Load();
+    save::Load(achievements, settings);
+    ApplySettings();
     Reset();
     SetState(GameState::MainMenu);
 }
@@ -89,6 +91,11 @@ void Game::Update(float dt) {
             UpdateAchievementsPage();
             break;
 
+        case GameState::Settings:
+            menuTime += dt;
+            UpdateSettingsPage();
+            break;
+
         case GameState::Playing:
             if (IsKeyPressed(KEY_ESCAPE)) {
                 SetState(GameState::Paused);
@@ -130,10 +137,53 @@ void Game::UpdateMainMenu() {
             SetState(GameState::Playing);
             break;
         case 1: SetState(GameState::Achievements); break;
-        case 2: quitRequested = true; break;
+        case 2: OpenSettings(); break;
+        case 3: quitRequested = true; break;
         default: break;
     }
 }
+
+void Game::OpenSettings() {
+    settingsReturn_ = state;
+    SetState(GameState::Settings);
+    settings_menu::Open(settingsPage);
+}
+
+void Game::UpdateSettingsPage() {
+    if (menuInputDelay_ > 0.0f) return;
+    switch (settings_menu::Update(settingsPage, settings)) {
+        case settings_menu::Action::None: break;
+        case settings_menu::Action::Preview: ApplySettings(); break;
+        case settings_menu::Action::Changed:
+            ApplySettings();
+            SaveGame();
+            break;
+        case settings_menu::Action::ResetAchievements:
+            achievements.ResetAll();
+            toastQueue.clear();
+            toastTimer = 0.0f;
+            SaveGame();
+            break;
+        case settings_menu::Action::Back: {
+            const GameState back = settingsReturn_;
+            SetState(back);
+            menuSelection = back == GameState::Paused ? 1 : 2;  // keep "Settings" highlighted
+            break;
+        }
+    }
+}
+
+void Game::ApplySettings() {
+    audio::SetVolumes(settings.masterVolume / 100.0f, settings.musicVolume / 100.0f, settings.sfxVolume / 100.0f);
+    if (settings.fullscreen != IsWindowFullscreen()) ToggleFullscreen();
+    if (!settings.screenShake) {
+        shakeTrauma = 0.0f;
+        shakeOffset = {0.0f, 0.0f};
+    }
+    if (!settings.damageNumbers) damageNumbers.clear();
+}
+
+void Game::SaveGame() const { save::Write(achievements, settings); }
 
 void Game::UpdateAchievementsPage() {
     if (menuInputDelay_ > 0.0f) return;
@@ -154,11 +204,12 @@ void Game::UpdatePaused() {
     if (menuInputDelay_ > 0.0f) return;
     switch (menu::Navigate(menuSelection, menu::kPauseButtons, menu::PauseButton)) {
         case 0: state = GameState::Playing; break;
-        case 1:
+        case 1: OpenSettings(); break;
+        case 2:
             Reset();
             SetState(GameState::Playing);
             break;
-        case 2: SetState(GameState::MainMenu); break;
+        case 3: SetState(GameState::MainMenu); break;
         default: break;
     }
 }
@@ -186,6 +237,7 @@ void Game::EndRun(bool won) {
 
 void Game::UnlockAchievement(AchievementId id) {
     if (!achievements.Unlock(id)) return;
+    SaveGame();
     toastQueue.push_back(id);
     audio::Play(audio::Sfx::Achievement);
 }
@@ -194,7 +246,10 @@ void Game::UnlockAchievement(AchievementId id) {
 // Feedback: screen shake, damage numbers
 // ---------------------------------------------------------------------------
 
-void Game::AddShake(float amount) { shakeTrauma = fminf(1.0f, shakeTrauma + amount); }
+void Game::AddShake(float amount) {
+    if (!settings.screenShake) return;
+    shakeTrauma = fminf(1.0f, shakeTrauma + amount);
+}
 
 void Game::UpdateFeedback(float dt) {
     constexpr float kMaxShake = 16.0f;  // px at full trauma
@@ -581,7 +636,7 @@ bool Game::DamageEnemy(Enemy& enemy, float damage, Vector2 knockDir, float knock
     enemy.hp -= damage;
     enemy.hitFlash = 0.1f;
     if (damage > 0.0f) {
-        AddDamageNumber(damageNumbers, {enemy.pos.x, enemy.pos.y - enemy.Radius()}, damage, crit);
+        if (settings.damageNumbers) AddDamageNumber(damageNumbers, {enemy.pos.x, enemy.pos.y - enemy.Radius()}, damage, crit);
         audio::Play(audio::Sfx::Hit);
     }
     float force = knockForce * (1.0f - enemy.knockbackResist);
@@ -753,17 +808,23 @@ void Game::RemoveDead() {
 
 void Game::Draw() const {
     BeginDrawing();
-    const bool jungleBackdrop = InJungle() && state != GameState::MainMenu && state != GameState::Achievements;
-    ClearBackground(jungleBackdrop ? render::kJungleOutOfBoundsColor : render::kOutOfBoundsColor);
+    const bool settingsOverRun = state == GameState::Settings && settingsReturn_ == GameState::Paused;
+    const bool inMenus = state == GameState::MainMenu || state == GameState::Achievements ||
+                         (state == GameState::Settings && !settingsOverRun);
+    ClearBackground(InJungle() && !inMenus ? render::kJungleOutOfBoundsColor : render::kOutOfBoundsColor);
 
     if (state == GameState::MainMenu) {
         menu::DrawMainMenu(*this);
     } else if (state == GameState::Achievements) {
         menu::DrawAchievements(*this);
+    } else if (state == GameState::Settings) {
+        if (settingsOverRun) DrawRun();
+        menu::DrawSettings(*this, settingsOverRun);
     } else {
         DrawRun();
     }
     ui::DrawAchievementToast(*this);
+    if (settings.showFps) DrawFPS(16, 86);  // top-left, under the level badge
 
     EndDrawing();
 }

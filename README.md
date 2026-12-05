@@ -15,19 +15,37 @@ You are a student swarmed by homework. Move around, your weapons fire on their o
 | X (or click Skip) | Skip a level-up (3 per run, gives nothing) |
 | R (or click Re-roll) | Spend a stored re-roll for 3 new cards |
 | Arrows / WASD + Enter, or mouse | Navigate menus |
+| Up / Down, Left / Right, Enter, or mouse | Settings page: pick a row, adjust a slider or flip a toggle |
 
-## Menus and achievements
+## Menus, settings and achievements
 
-The main menu has **Start**, **Achievements** and **Quit**. Pausing (Esc) shows
-the run's stats so far with **Resume**, **Restart Run** and **Main Menu**. The
-Game Over and Victory screens show final stats with **Play Again** and **Main Menu**.
+The main menu has **Start**, **Achievements**, **Settings** and **Quit**. Pausing
+(Esc) shows the run's stats so far with **Resume**, **Settings**, **Restart Run**
+and **Main Menu**. The Game Over and Victory screens show final stats with
+**Play Again** and **Main Menu**.
+
+### Settings
+
+Reachable from the main menu and the pause menu:
+
+| Option | What it does |
+| --- | --- |
+| Master / Music / SFX volume | Sliders from 0 to 100% (drag with the mouse or use Left / Right in 5% steps) |
+| Fullscreen | Switches between a 1280x720 window and fullscreen |
+| Screen shake | Turns camera shake on or off |
+| Damage numbers | Turns the floating damage numbers on or off |
+| Show FPS | Shows the frame rate in the top-left corner |
+| Reset achievements | Locks every achievement again, after an "Are you sure?" confirm |
+
+Every change is saved right away.
 
 Achievements are listed on a grid: locked ones are greyed out, and **secret**
 ones show only `???` with a cryptic hint until you earn them. A toast pops up
 in the top-right corner when you unlock one.
 
-Achievements are saved to **`save.dat` next to the executable**. It is the only
-file the game writes. Delete it to reset your achievements. To add a new
+Achievements and settings are saved to **`save.dat` next to the executable**.
+It is the only file the game writes. Use **Settings > Reset achievements** to
+start over (or delete the file to reset settings too). To add a new
 achievement, append it to `AchievementId` in `src/achievements.h`, give it an
 entry in `src/achievements.cpp`, and call `UnlockAchievement()` where it is earned.
 
@@ -59,10 +77,11 @@ Drop odds live in `src/game.h` (`kRerollDropChance`, `kMagnetDropChance` and
 their elite versions). After the third drop of a kind in one run, each extra
 one gets much less likely, so big-kill runs don't flood you with them.
 
-The XP curve ramps up to level 30 and then stays nearly flat. A typical
-build (5-6 items plus a couple of combos, ~35-40 levels) finishes maxing out
-around the 10:00 boss fight. A run going for all three ultimates needs level ~60
-by 10:00, which only a strong run with lots of kills gets to.
+The XP curve starts quick, ramps up steeply from about level 14 to 40, then
+grows slowly. A typical build (5-6 items plus a couple of combos, ~37-42 levels)
+sits around level 30 at 10:00 and finishes maxing out around the 15:00 boss
+fight. A run going for all three ultimates needs level ~52 by 15:00, which only
+a strong run with lots of kills gets to.
 
 **Weapons:** Paper Plane, Stapler, Dog, Lighter, Pencil, Ruler, Scissors,
 Glue Stick (sticky puddles that slow and lightly damage), Highlighter (marks
@@ -130,7 +149,8 @@ Getting there takes about 62 level-up picks (11 items to level 5 plus 8
 merges) while juggling only 5-6 slots, so it needs a strong, focused run.
 
 The boss spawn time is a single value, `cfg::kBossSpawnTime` in
-`src/config.h` (10:00 by default). The secret stage deadline uses the same value.
+`src/config.h` (15:00 by default). The secret stage deadline uses the same
+value, and the late-game ramp starts 5 minutes before it.
 
 ### The homework
 
@@ -139,12 +159,22 @@ The boss spawn time is a single value, `cfg::kBossSpawnTime` in
 | Worksheet | 0:00 | Basic and slow |
 | Pop Quiz | 1:00 | Fast, fragile, comes in packs |
 | Essay | 3:00 | Splits into 3 Pages when killed |
-| Group Project (elite) | 4:00, then every 2 min | Summons Worksheets, drops a chest worth a free level-up |
+| Group Project (elite) | 4:00, every 2 min; every minute from 10:00; in pairs from 13:00 | Summons Worksheets, drops a chest worth a free level-up |
 | Textbook | 5:00 | Slow tank that shoves you back |
-| **The Final Exam** (boss) | 10:00 | Paper rings, spirals and aimed fans; summons Pop Quizzes. Beat it to win |
-| **The Final Exam: Jungle Ops** (secret boss) | 10:00, secret stage only | See the secret stage section above |
+| **The Final Exam** (boss) | 15:00 | Paper rings, spirals and aimed fans; summons Pop Quizzes. Beat it to win |
+| **The Final Exam: Jungle Ops** (secret boss) | 15:00, secret stage only | See the secret stage section above |
 
-Spawn rate, wave size and enemy HP step up every minute. Arrows at the
+Spawn rate, wave size and enemy HP step up every minute, spread over the full
+15 minutes. From **10:00** the ramp gets steeper so the late game stays tense:
+
+- Enemy HP climbs faster (+40% per minute instead of +18%), waves get bigger
+  and come faster every minute.
+- The mix shifts toward Essays and Textbooks.
+- Every 40 seconds a **rush** of homework appears in a ring around you and
+  closes in (Essays join the ring from 12:00).
+- Group Projects show up every minute, and two at a time from 13:00.
+
+Spawner tuning lives in `src/spawner.cpp` / `src/spawner.h`. Arrows at the
 screen edge point to off-screen chests, elites and the boss.
 
 ## Building on Windows
@@ -242,7 +272,9 @@ music. Rapid repeats of the same sound are throttled so a big swarm stays listen
 | `src/render.*` | All world drawing incl. the jungle map (swap shapes for sprites here) |
 | `src/ui.*` | HUD, level-up picker, banners, toasts, shared UI widgets |
 | `src/menu.*` | Main menu, achievements page, pause and end-of-run screens |
-| `src/achievements.*` | Achievement list and the `save.dat` save file |
+| `src/settings.h`, `src/settings_menu.*` | Settings values and the Settings page (sliders, toggles, reset confirm) |
+| `src/achievements.*` | Achievement list and unlock state |
+| `src/save_file.*` | Reads and writes `save.dat` (achievements + settings) |
 | `src/audio.*` | Sound effects and music (skips missing files gracefully) |
 | `tools/gen_audio.py` | Synthesizes every sound and the music loop into `assets/` |
 | `src/config.h` | Screen, map and global constants, including the boss spawn time |
@@ -256,4 +288,6 @@ music. Rapid repeats of the same sound are throttled so a big swarm stays listen
 - [x] Stage 4b: combos need both ingredients maxed, hidden recipes with flavor hints, Skip and Re-roll, Devil Dog fire team, Air Cav helicopters
 - [x] Stage 5: main menu, achievements + save file, pause/stats screens, sound and music, visual polish
 - [x] Stage 6: Glue Stick, Highlighter, Calculator, rarer re-rolls, Magnet drop, secret stage Operation Homework and Jungle Ops boss
+- [x] Boss moved to 15:00 with a longer enemy ramp, tougher 10:00-15:00 late game and a re-tuned XP curve
+- [x] Settings page, build cleanup
 - [ ] Stage 7: balance pass

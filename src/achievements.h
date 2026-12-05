@@ -40,18 +40,18 @@ const AchievementDef& GetAchievementDef(AchievementId id);
 // Achievement for forming a combo or ultimate, or Count if there is none.
 AchievementId AchievementForWeapon(WeaponId id);
 
-// Unlock state, persisted in one small text file next to the executable.
+// Unlock state. Saved by save::Write (save_file.h) together with the settings.
 class AchievementStore {
 public:
-    static constexpr const char* kSaveFile = "save.dat";
-
-    void Load();
-    // Returns true if this call unlocked it (it was locked before). Saves immediately.
+    // Returns true if this call unlocked it (it was locked before).
     bool Unlock(AchievementId id);
+    // Unlocks the achievement whose save-file key matches; unknown keys are ignored.
+    void UnlockByKey(const char* key);
+    // Locks everything again (Settings > Reset achievements).
+    void ResetAll() { unlocked_.fill(false); }
     bool IsUnlocked(AchievementId id) const { return unlocked_[static_cast<int>(id)]; }
     int UnlockedCount() const;
 
 private:
-    void Save() const;
     std::array<bool, kAchievementCount> unlocked_{};
 };

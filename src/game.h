@@ -12,12 +12,15 @@
 #include "player.h"
 #include "projectile.h"
 #include "raylib.h"
+#include "settings.h"
+#include "settings_menu.h"
 #include "spawner.h"
 #include "weapon.h"
 
 enum class GameState {
     MainMenu,
     Achievements,
+    Settings,
     Playing,
     Paused,
     LevelUp,
@@ -102,6 +105,12 @@ public:
     void AddShake(float amount);
 
     AchievementStore achievements;
+    Settings settings;
+    settings_menu::State settingsPage;
+    // Pushes `settings` to audio and the window (fullscreen).
+    void ApplySettings();
+    // Writes achievements + settings to save.dat.
+    void SaveGame() const;
     std::vector<AchievementId> toastQueue;  // front is on screen
     float toastTimer = 0.0f;
     static constexpr float kToastDuration = 3.2f;
@@ -160,14 +169,14 @@ public:
     int skipsUsed = 0;
     int rerolls = 0;  // collected re-roll tokens
 
-    // Special drops. A run that reaches 10:00 kills roughly 3,000-7,000 enemies,
-    // so these work out to about 2-4 re-rolls and slightly fewer magnets per run.
-    // Past the third drop of a kind, each extra one quarters the odds of the next,
-    // so even a huge-kill run rarely finds more than 4.
-    static constexpr float kRerollDropChance = 0.0006f;  // per regular kill
-    static constexpr float kRerollEliteChance = 0.08f;   // per Group Project kill
-    static constexpr float kMagnetDropChance = 0.0004f;
-    static constexpr float kMagnetEliteChance = 0.05f;
+    // Special drops. A run that reaches 15:00 kills roughly 8,000-15,000 enemies
+    // and about 12 Group Projects, so these work out to about 2-4 re-rolls and
+    // slightly fewer magnets per run. Past the third drop of a kind, each extra
+    // one quarters the odds of the next, so even a huge-kill run rarely finds more than 4.
+    static constexpr float kRerollDropChance = 0.0002f;  // per regular kill
+    static constexpr float kRerollEliteChance = 0.07f;   // per Group Project kill
+    static constexpr float kMagnetDropChance = 0.00014f;
+    static constexpr float kMagnetEliteChance = 0.045f;
     int rerollsDropped = 0;
     int magnetsDropped = 0;
     float magnetTimer = 0.0f;  // > 0 while every star on the map flies to the player
@@ -183,10 +192,13 @@ private:
     std::vector<Enemy> pendingEnemies_;
     float hurtSoundDamage_ = 0.0f;  // damage taken since the last "hurt" sound
     float menuInputDelay_ = 0.0f;   // ignore menu input briefly after a screen change
+    GameState settingsReturn_ = GameState::MainMenu;  // where Settings > Back goes
 
     void UpdatePlaying(float dt);
     void UpdateMainMenu();
     void UpdateAchievementsPage();
+    void UpdateSettingsPage();
+    void OpenSettings();  // from the main menu or the pause menu
     void UpdatePaused();
     void UpdateRunOver();
     void SetState(GameState next);  // switches screens and resets the menu highlight

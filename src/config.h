@@ -19,7 +19,11 @@ constexpr int kMaxEnemies = 500;
 
 // When The Final Exam shows up (seconds). The secret stage only unlocks if all
 // three ultimates are formed before this time, so changing it moves both.
-constexpr float kBossSpawnTime = 600.0f;
+constexpr float kBossSpawnTime = 900.0f;  // 15:00
+
+// The last five minutes before the boss: tougher waves, homework rushes and
+// more elites. Follows the boss time if that changes.
+constexpr float kLateGameStart = kBossSpawnTime - 300.0f;  // 10:00
 
 // Largest simulation step, so a hitch never teleports things through walls.
 constexpr float kMaxFrameTime = 1.0f / 30.0f;

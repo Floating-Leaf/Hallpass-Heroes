@@ -8,6 +8,7 @@
 #include "config.h"
 #include "game.h"
 #include "render.h"
+#include "settings_menu.h"
 #include "ui.h"
 
 namespace menu {
@@ -78,8 +79,8 @@ int Navigate(int& selected, int count, ButtonRectFn rect) {
     return activated;
 }
 
-Rectangle MainMenuButton(int index) { return {kCx - 160.0f, 360.0f + index * 76.0f, 320.0f, 58.0f}; }
-Rectangle PauseButton(int index) { return RowButton(index, kPauseButtons, 590.0f, 250.0f, 54.0f, 40.0f); }
+Rectangle MainMenuButton(int index) { return {kCx - 160.0f, 318.0f + index * 68.0f, 320.0f, 54.0f}; }
+Rectangle PauseButton(int index) { return RowButton(index, kPauseButtons, 590.0f, 236.0f, 54.0f, 28.0f); }
 Rectangle EndButton(int index) { return RowButton(index, kEndButtons, 600.0f, 280.0f, 54.0f, 50.0f); }
 Rectangle AchievementsBackButton() { return {kCx - 130.0f, 646.0f, 260.0f, 50.0f}; }
 
@@ -93,7 +94,7 @@ void DrawMainMenu(const Game& game) {
     DrawTitle("HALLPASS HEROES", 170.0f + bob, 88, kGold);
     render::DrawTextCentered("Survive the semester. Your homework fights back.", {kCx, 250.0f}, 24, kText);
 
-    const char* labels[kMainMenuButtons] = {"Start", "Achievements", "Quit"};
+    const char* labels[kMainMenuButtons] = {"Start", "Achievements", "Settings", "Quit"};
     for (int i = 0; i < kMainMenuButtons; ++i) {
         ui::DrawButton(MainMenuButton(i), labels[i], game.menuSelection == i);
     }
@@ -186,12 +187,22 @@ void DrawAchievements(const Game& game) {
     ui::DrawButton(AchievementsBackButton(), "Back", game.menuSelection == 0);
 }
 
+void DrawSettings(const Game& game, bool overRun) {
+    if (overRun) {
+        ui::DimScreen(205);
+    } else {
+        DrawMenuBackdrop(game.menuTime);
+        ui::DimScreen(190);
+    }
+    settings_menu::Draw(game.settingsPage, game.settings);
+}
+
 void DrawPause(const Game& game) {
     ui::DimScreen(175);
     DrawTitle("PAUSED", 100.0f, 64, kText);
     render::DrawTextCentered("Run so far", {kCx, 150.0f}, 20, kDim);
     ui::DrawRunStats(game, 210.0f);
-    const char* labels[kPauseButtons] = {"Resume", "Restart Run", "Main Menu"};
+    const char* labels[kPauseButtons] = {"Resume", "Settings", "Restart Run", "Main Menu"};
     for (int i = 0; i < kPauseButtons; ++i) ui::DrawButton(PauseButton(i), labels[i], game.menuSelection == i);
     render::DrawTextCentered("Esc: resume     M: mute", {kCx, 676.0f}, 18, kDim);
 }
