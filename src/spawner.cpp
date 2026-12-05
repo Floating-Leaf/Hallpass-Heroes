@@ -1,5 +1,6 @@
 #include "spawner.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "config.h"
@@ -9,6 +10,11 @@
 namespace {
 
 int MinutesElapsed(float runTime) { return static_cast<int>(runTime / 60.0f); }
+
+constexpr int kLateMinute = static_cast<int>(cfg::kLateGameStart / 60.0f);
+
+// Full minutes spent in the late game (0 before it starts).
+int LateMinutes(float runTime) { return runTime < cfg::kLateGameStart ? 0 : MinutesElapsed(runTime) - kLateMinute; }
 
 }  // namespace
 
@@ -31,39 +37,56 @@ Vector2 Spawner::PickSpawnPoint(Vector2 center) {
 void Spawner::Reset() {
     timer_ = 0.5f;
     nextEliteTime_ = kFirstEliteTime;
+    nextRushTime_ = cfg::kLateGameStart + 20.0f;
     bossSpawned_ = false;
     nextId_ = 1;
 }
 
-float Spawner::HpMultiplier(float runTime) { return 1.0f + 0.25f * MinutesElapsed(runTime); }
-
-float Spawner::SpawnInterval(float runTime) {
-    return fmaxf(0.2f, 1.3f * powf(0.87f, static_cast<float>(MinutesElapsed(runTime))));
+// HP: +18% per minute until the late game, then +40% per minute.
+// 1.0x at 0:00, 2.8x at 10:00, 4.8x at 15:00.
+float Spawner::HpMultiplier(float runTime) {
+    const int early = std::min(MinutesElapsed(runTime), kLateMinute);
+    return 1.0f + 0.18f * early + 0.4f * LateMinutes(runTime);
 }
 
-int Spawner::WaveSize(float runTime) { return 1 + MinutesElapsed(runTime) / 2; }
+// 1.3s at 0:00, ~0.45s at 10:00, then 15% faster each late minute (floor 0.18s).
+float Spawner::SpawnInterval(float runTime) {
+    const int early = std::min(MinutesElapsed(runTime), kLateMinute);
+    const float interval = 1.3f * powf(0.9f, static_cast<float>(early)) *
+                           powf(0.85f, static_cast<float>(LateMinutes(runTime)));
+    return fmaxf(0.18f, interval);
+}
+
+// +1 every two minutes, then +1 every late minute (6 at 10:00, 10 at 14:00).
+int Spawner::WaveSize(float runTime) {
+    const int early = std::min(MinutesElapsed(runTime), kLateMinute);
+    return 1 + early / 2 + LateMinutes(runTime);
+}
 
 EnemyType Spawner::PickType(float runTime) const {
     struct Option {
         EnemyType type;
         float unlockAt;
         int weight;
+        int lateWeight;  // weight from cfg::kLateGameStart: fewer Worksheets, more heavies
     };
     static const Option kOptions[] = {
-        {EnemyType::Worksheet, 0.0f, 10},
-        {EnemyType::PopQuiz, 60.0f, 3},
-        {EnemyType::Essay, 180.0f, 3},
-        {EnemyType::Textbook, 300.0f, 2},
+        {EnemyType::Worksheet, 0.0f, 10, 6},
+        {EnemyType::PopQuiz, 60.0f, 3, 3},
+        {EnemyType::Essay, 180.0f, 3, 4},
+        {EnemyType::Textbook, 300.0f, 2, 4},
     };
+    const bool late = runTime >= cfg::kLateGameStart;
     int total = 0;
     for (const Option& o : kOptions) {
-        if (runTime >= o.unlockAt) total += o.weight;
+        if (runTime >= o.unlockAt) total += late ? o.lateWeight : o.weight;
     }
     int roll = util::RandInt(0, total - 1);
     for (const Option& o : kOptions) {
         if (runTime < o.unlockAt) continue;
-        if (roll < o.weight) return o.type;
-        roll -= o.weight;
+        const int weight = late ? o.lateWeight : o.weight;
+        if (roll < weight) return o.type;
+        roll -= weight;
     }
     return EnemyType::Worksheet;
 }
@@ -89,6 +112,24 @@ void Spawner::SpawnWave(Game& game) {
     }
 }
 
+void Spawner::SpawnRush(Game& game) {
+    // A closing ring: harder to kite away from than a normal wave.
+    const int late = LateMinutes(game.runTime);
+    const int count = 16 + 3 * late;
+    const float radius = cfg::kSpawnDistance;
+    const float spin = util::RandFloat(0.0f, 2.0f * PI);
+    for (int i = 0; i < count; ++i) {
+        float angle = spin + i * 2.0f * PI / count;
+        Vector2 pos = Vector2Add(game.player.pos, Vector2Scale(util::FromAngle(angle), radius));
+        const float limit = cfg::kMapHalfExtent - 20.0f;
+        if (pos.x < -limit || pos.x > limit || pos.y < -limit || pos.y > limit) continue;  // wall side
+        EnemyType type = EnemyType::Worksheet;
+        if (i % 4 == 1) type = EnemyType::PopQuiz;
+        else if (late >= 2 && i % 4 == 3) type = EnemyType::Essay;
+        game.SpawnEnemy(type, pos);
+    }
+}
+
 void Spawner::Update(Game& game, float dt) {
     if (!bossSpawned_ && game.runTime >= kBossTime) {
         bossSpawned_ = true;
@@ -97,8 +138,15 @@ void Spawner::Update(Game& game, float dt) {
     }
 
     if (game.runTime >= nextEliteTime_) {
-        nextEliteTime_ += kEliteInterval;
-        game.SpawnEnemy(EnemyType::GroupProject, PickSpawnPoint(game.player.pos));
+        const int squad = game.runTime >= kEliteSquadTime ? 2 : 1;
+        for (int i = 0; i < squad; ++i) game.SpawnEnemy(EnemyType::GroupProject, PickSpawnPoint(game.player.pos));
+        nextEliteTime_ += nextEliteTime_ >= cfg::kLateGameStart ? kLateEliteInterval : kEliteInterval;
+    }
+
+    // Rushes stop once the boss arrives; the boss brings its own pressure.
+    if (!bossSpawned_ && game.runTime >= nextRushTime_) {
+        nextRushTime_ += kRushInterval;
+        SpawnRush(game);
     }
 
     // Regular waves slow down while the boss is on the field.

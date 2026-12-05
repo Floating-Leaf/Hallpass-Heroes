@@ -28,6 +28,15 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(raylib)
 
+# raylib's bundled third-party code (miniaudio, jar_mod, GLFW) prints a few
+# compiler warnings we can't fix; silence them so the build output only shows
+# warnings from the game's own code.
+if(MSVC)
+    target_compile_options(raylib PRIVATE /w)
+else()
+    target_compile_options(raylib PRIVATE -w)
+endif()
+
 # ---------------------------------------------------------------------------
 # Game
 # ---------------------------------------------------------------------------

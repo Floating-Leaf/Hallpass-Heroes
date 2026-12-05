@@ -179,10 +179,10 @@ void DrawHud(const Game& game) {
         slotRow(GetPassiveInfo(static_cast<PassiveId>(i)), lvl, lvl >= kItemMaxLevel, nullptr, kText);
     }
     for (auto it = game.weapons.rbegin(); it != game.weapons.rend(); ++it) {
-        const Weapon& w = **it;
-        ItemTier tier = GetWeaponTier(w.Id());
+        const Weapon& weapon = **it;
+        ItemTier tier = GetWeaponTier(weapon.Id());
         const char* badge = tier == ItemTier::Combo ? "COMBO" : (tier == ItemTier::Ultimate ? "ULTIMATE" : nullptr);
-        slotRow(GetWeaponInfo(w.Id()), w.Level(), w.IsMaxLevel(), badge, TierColor(tier));
+        slotRow(GetWeaponInfo(weapon.Id()), weapon.Level(), weapon.IsMaxLevel(), badge, TierColor(tier));
     }
     std::snprintf(buf, sizeof(buf), "Slots %d/%d", game.SlotsUsed(), game.SlotCount());
     DrawRectangle(12, y + 2, MeasureText(buf, 14) + 12, 18, kPanel);

@@ -1,6 +1,5 @@
 #include "achievements.h"
 
-#include <cstdio>
 #include <cstring>
 
 namespace {
@@ -42,37 +41,16 @@ AchievementId AchievementForWeapon(WeaponId id) {
     }
 }
 
-// Save format: a header line, then one unlocked achievement key per line.
-// Unknown keys are ignored so old/new versions can share a file.
-void AchievementStore::Load() {
-    unlocked_.fill(false);
-    std::FILE* f = std::fopen(kSaveFile, "r");
-    if (!f) return;
-    char line[128];
-    while (std::fgets(line, sizeof(line), f)) {
-        line[std::strcspn(line, "\r\n")] = '\0';
-        for (int i = 0; i < kAchievementCount; ++i) {
-            if (std::strcmp(line, kDefs[i].key) == 0) unlocked_[i] = true;
-        }
-    }
-    std::fclose(f);
-}
-
-void AchievementStore::Save() const {
-    std::FILE* f = std::fopen(kSaveFile, "w");
-    if (!f) return;  // read-only folder: achievements just won't persist
-    std::fputs("HALLPASS_HEROES_SAVE 1\n", f);
+void AchievementStore::UnlockByKey(const char* key) {
     for (int i = 0; i < kAchievementCount; ++i) {
-        if (unlocked_[i]) std::fprintf(f, "%s\n", kDefs[i].key);
+        if (std::strcmp(key, kDefs[i].key) == 0) unlocked_[i] = true;
     }
-    std::fclose(f);
 }
 
 bool AchievementStore::Unlock(AchievementId id) {
     int i = static_cast<int>(id);
     if (i < 0 || i >= kAchievementCount || unlocked_[i]) return false;
     unlocked_[i] = true;
-    Save();
     return true;
 }
 

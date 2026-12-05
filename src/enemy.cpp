@@ -19,8 +19,8 @@ const EnemyDef kEnemyDefs[] = {
     {"Essay",          "ESSAY",      35.0f,    85.0f,  38.0f,  10.0f, 0.2f,  2,  true,  {225, 235, 250, 255}},
     {"Page",           "pg",         6.0f,     115.0f, 18.0f,  5.0f,  0.0f,  1,  true,  {250, 250, 250, 255}},
     {"Group Project",  "GROUP",      450.0f,   55.0f,  72.0f,  20.0f, 0.9f,  15, true,  {240, 150, 60, 255}},
-    {"The Final Exam", "FINAL EXAM", 15000.0f, 48.0f,  140.0f, 30.0f, 1.0f,  0,  false, {250, 245, 240, 255}},
-    {"The Final Exam: Jungle Ops", "FINAL EXAM", 300000.0f, 60.0f, 160.0f, 40.0f, 1.0f, 0, false, {232, 236, 210, 255}},
+    {"The Final Exam", "FINAL EXAM", 22000.0f, 48.0f,  140.0f, 30.0f, 1.0f,  0,  false, {250, 245, 240, 255}},
+    {"The Final Exam: Jungle Ops", "FINAL EXAM", 400000.0f, 60.0f, 160.0f, 40.0f, 1.0f, 0, false, {232, 236, 210, 255}},
 };
 static_assert(sizeof(kEnemyDefs) / sizeof(kEnemyDefs[0]) == static_cast<size_t>(EnemyType::Count),
               "Every EnemyType needs an EnemyDef");

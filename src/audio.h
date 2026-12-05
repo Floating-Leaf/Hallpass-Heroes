@@ -38,6 +38,11 @@ void PlayMusic();
 // current one simply keeps playing.
 void SetTrack(Track track);
 
+// Volume levels from the Settings page, each 0..1. Music and SFX are scaled
+// by master. Safe to call before Init() (the values are applied once loaded).
+void SetVolumes(float master, float music, float sfx);
+
+// Quick mute (M key); does not change the saved volume levels.
 void ToggleMute();
 bool IsMuted();
 
